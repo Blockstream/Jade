@@ -14,6 +14,12 @@ if(DEFINED ESP_PLATFORM AND ESP_PLATFORM EQUAL 1)
     # with libjade/CMakeLists.txt.
     idf_component_get_property(k_quirc_component k_quirc COMPONENT_LIB)
     target_compile_definitions(${k_quirc_component} PRIVATE K_QUIRC_THRESHOLD_GRID=6)
+    # k_quirc's flood-fill stack defaults to 8192 entries: 64KB of internal
+    # RAM held for the whole scan, enough to leave the camera driver unable
+    # to allocate its DMA buffer on Jade v1.0. The stack only has to follow
+    # a finder pattern's ring, which in a 220x220 crop takes little over a
+    # hundred entries. Keep in step with libjade/CMakeLists.txt.
+    target_compile_definitions(${k_quirc_component} PRIVATE QUIRC_FLOOD_FILL_STACK=1024)
 else()
     add_subdirectory(libjade)
 endif()
