@@ -1,0 +1,13 @@
+{
+  "description": "A tx with one input and no outputs",
+  "input": {
+    "network": "testnet",
+    "txn": "0x020000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0000000000",
+    "change": null,
+    "inputs": [
+      null
+    ]
+  },
+  "expected_error": "Transaction has no inputs or outputs",
+  "extra_responses": 0
+}

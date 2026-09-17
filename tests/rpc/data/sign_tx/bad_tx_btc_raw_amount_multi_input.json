@@ -1,0 +1,30 @@
+{
+  "description": "The deprecated segwit optimization does not allow for passing the amount for txs with more than one input",
+  "input": {
+    "network": "testnet",
+    "txn": "0x020000000200000000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000015100000000",
+    "change": null,
+    "inputs": [
+      {
+        "is_witness": true,
+        "satoshi": 9223372036854775808,
+        "script": "0x00140000000000000000000000000000000000000000",
+        "path": [
+          0,
+          0
+        ]
+      },
+      {
+        "is_witness": true,
+        "satoshi": 9223372036854775808,
+        "script": "0x00140000000000000000000000000000000000000000",
+        "path": [
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "expected_error": "Failed to extract input_tx from parameters",
+  "extra_responses": 1
+}

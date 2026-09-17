@@ -1,0 +1,21 @@
+{
+  "description": "Tx w/2 outputs set to 2e15 sats, total more than max btc supply",
+  "input": {
+    "network": "testnet",
+    "txn": "0x020000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0200008d49fd1a0700015100008d49fd1a0700015100000000",
+    "change": null,
+    "inputs": [
+      {
+        "is_witness": true,
+        "satoshi": 2100000000000000,
+        "script": "0x00140000000000000000000000000000000000000000",
+        "path": [
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "expected_error": "Total output amounts exceed maximum",
+  "extra_responses": 0
+}

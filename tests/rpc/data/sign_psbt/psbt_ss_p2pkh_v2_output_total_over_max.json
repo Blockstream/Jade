@@ -1,0 +1,8 @@
+{
+  "description": "psbt_ss_p2pkh_v2 w/2 outputs set to 2e15 sats, total more than max btc supply",
+  "input": {
+    "network": "localtest",
+    "psbt": "b64:cHNidP8BAgQCAAAAAQMEbgAAAAEEAQEBBQECAQYBAwH7BAIAAAAAAQB3AgAAAAHY6SsxiH2K9BJppD64IrPYzrSdNPGHSk7bLYzcF+v70wAAAAAA/f///wKAlpgAAAAAABl2qRQs/iaX/ed2hn0HxNCk3RmB5FGzwIiswlVtKQEAAAAZdqkUfV1//E9NHq+fMhRLomJ47vn4BCiIrG4AAAAiBgO8N1rcOAMJK1lnztmTakg4K/upPWpCj5/IhqykOh/GDRhZ0fOwLAAAgAEAAIAAAACAAAAAAAAAAAABDiAucyTQCWajM26MYOTgX+5M8J/iO1XgCBabDtvpo/Ty8QEPBAAAAAABEAT9////AAEDCAAAjUn9GgcAAQQWABTBU5R9ONzMcjiUftsuzqmkIKn9HgAiAgMOHtGxjPAG5bIhpzYtghNvt5NgpQL2yKDMpGzhWhsLNhhZ0fOwLAAAgAEAAIAAAACAAQAAAAEAAAABAwgAAI1J/RoHAAEEGXapFMgCnWbLo6tP34X14H+cK/2RwTBciKwA"
+  },
+  "expected_error": "Failed to extract valid txn from passed psbt"
+}

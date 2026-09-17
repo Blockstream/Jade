@@ -1,0 +1,21 @@
+{
+  "description": "Tx having a single segwit input with a value over the max btc supply",
+  "input": {
+    "network": "testnet",
+    "txn": "0x020000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff01e803000000000000015100000000",
+    "change": null,
+    "inputs": [
+      {
+        "is_witness": true,
+        "satoshi": 9223372036854775808,
+        "script": "0x00140000000000000000000000000000000000000000",
+        "path": [
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "expected_error": "Failed to make tx input hash",
+  "extra_responses": 0
+}

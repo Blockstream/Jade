@@ -1,0 +1,22 @@
+{
+  "description": "A tx whose two outputs total exactly the maximum bitcoin supply",
+  "input": {
+    "network": "testnet",
+    "txn": "0x020000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0200a0032df8ba0300015100a0032df8ba0300015100000000",
+    "change": null,
+    "inputs": [
+      {
+        "is_witness": true,
+        "satoshi": 2100000000000000,
+        "script": "0x00140000000000000000000000000000000000000000",
+        "path": [
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "expected_output": [
+    "0x304402207940c41f6cd7294939a766b69707c0f97a7a2c9951b8a1cbc36a8320fb93e6c6022078777a03e5041cbab69b34942b81534d9da304e096563a95e9feb33ffefbee3001"
+  ]
+}
