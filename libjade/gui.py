@@ -29,6 +29,7 @@ _libjade_mutex = threading.Lock()
 _last_frame_data = None
 _display_width = 0
 _display_height = 0
+_display_zoom = 1
 _camera = None
 
 
@@ -372,10 +373,14 @@ def _render_display_frame(data, width, height):
         ppm[offset] = (rgb565 & 0x1F) << 3
         offset += 1
     img = tk.PhotoImage(data=bytes(ppm))
+    if _display_zoom > 1:
+        img = img.zoom(_display_zoom, _display_zoom)
     _label.config(image=img)
     _label.image = img
-    if _root.winfo_width() < width or _root.winfo_height() < height:
-        _root.geometry(f'{width}x{height + 28}')  # +28 for console toggle bar
+    scaled_width = width * _display_zoom
+    scaled_height = height * _display_zoom
+    if _root.winfo_width() < scaled_width or _root.winfo_height() < scaled_height:
+        _root.geometry(f'{scaled_width}x{scaled_height + 28}')  # +28 for console toggle bar
         _label.pack()
 
 
@@ -803,6 +808,8 @@ def tk_basic_gui(jade, args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Jade libjade GUI')
+    parser.add_argument('--zoom', type=int, choices=range(1, 11), default=1,
+                        help='Framebuffer pixel zoom from 1 to 10 (default: 1)')
     grp = parser.add_mutually_exclusive_group()
     grp.add_argument('--device', metavar='DEVICE',
                      help='Connect to daemon for CBOR via this device '
@@ -822,6 +829,7 @@ if __name__ == '__main__':
                         default='nvs_flash.bin',
                         help='NVS flash storage filename (default: "nvs_flash.bin", use "none" to avoid storing')
     args = parser.parse_args()
+    _display_zoom = args.zoom
 
     # set python logging level
     py_log_level = logging.getLevelName(args.log_level)
