@@ -1,5 +1,6 @@
 import argparse
 import builtins
+from datetime import datetime
 import io
 import logging
 import os
@@ -30,6 +31,7 @@ _last_frame_data = None
 _display_width = 0
 _display_height = 0
 _display_zoom = 1
+_frame_photo = None
 _camera = None
 
 
@@ -361,6 +363,7 @@ def _window_close():
 
 def _render_display_frame(data, width, height):
     """Convert an RGB565 frame to a tkinter PhotoImage and update the display."""
+    global _frame_photo
     header = bytearray(f'P6\n{width} {height}\n255\n'.encode())
     ppm = bytearray(header + bytearray(width * height * 3))
     offset = len(header)
@@ -373,6 +376,7 @@ def _render_display_frame(data, width, height):
         ppm[offset] = (rgb565 & 0x1F) << 3
         offset += 1
     img = tk.PhotoImage(data=bytes(ppm))
+    _frame_photo = img
     if _display_zoom > 1:
         img = img.zoom(_display_zoom, _display_zoom)
     _label.config(image=img)
@@ -800,6 +804,33 @@ def tk_basic_gui(jade, args):
         bg='#3c3c3c', fg='white', activebackground='#505050', activeforeground='white',
         relief=tk.FLAT, padx=6, pady=3)
     camera_btn.pack(side=tk.RIGHT, padx=(0, 4))
+
+    def _save_frame():
+        if _frame_photo is None:
+            return
+        from tkinter import filedialog, messagebox
+        try:
+            version = jade.get_version_info().get('JADE_VERSION', 'unknown')
+        except Exception:
+            version = 'unknown'
+        version = re.sub(r'[^A-Za-z0-9._-]', '_', str(version))
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f'jade_{version}_{timestamp}.png'
+        path = filedialog.asksaveasfilename(
+            parent=_root, title='Save Jade screen',
+            defaultextension='.png', initialfile=filename,
+            filetypes=[('PNG image', '*.png')])
+        if path:
+            try:
+                _frame_photo.write(path, format='png')
+            except tk.TclError as exc:
+                messagebox.showerror('Save failed', str(exc), parent=_root)
+
+    save_btn = tk.Button(
+        toggle_bar, text='Save PNG', font=mono, command=_save_frame,
+        bg='#3c3c3c', fg='white', activebackground='#505050', activeforeground='white',
+        relief=tk.FLAT, padx=6, pady=3)
+    save_btn.pack(side=tk.RIGHT, padx=(0, 4))
 
     _root.protocol("WM_DELETE_WINDOW", _window_close)
     _root.after(500, lambda: jade_update_display(jade))
