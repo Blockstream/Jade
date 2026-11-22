@@ -3046,6 +3046,11 @@ bool gui_activity_wait_event(gui_activity_t* activity, const char* event_base, u
 {
     JADE_ASSERT(activity);
 
+    if (!max_wait) {
+        // We are waiting (indefinitely) on the user, so un-dim the screen
+        idletimer_register_activity(true);
+    }
+
     // create a new wait-event-data structure and attach to the activity, which takes ownership
     wait_event_data_t* const wait_event_data = gui_activity_make_wait_event_data(activity);
     JADE_ASSERT(wait_event_data);
