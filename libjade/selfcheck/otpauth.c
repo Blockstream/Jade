@@ -1,6 +1,6 @@
 #include "main/otpauth.h"
 #include "main/utils/urldecode.h"
-#include "selfcheck.h"
+#include "selfcheck_utils.h"
 
 // From main/process/register_otp.c
 int register_otp_migrate_string(const char* otp_migrate_uri, size_t uri_len, const char** errmsg);

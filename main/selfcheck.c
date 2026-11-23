@@ -1,5 +1,6 @@
 #ifndef AMALGAMATED_BUILD
 #include <sdkconfig.h>
+#ifdef CONFIG_DEBUG_MODE
 #include <string.h>
 
 #include "jade_wally_verify.h"
@@ -143,23 +144,23 @@ static bool test_new_wallets(const size_t nwords)
 
     keychain_t keydata1 = { 0 };
     if (!keychain_derive_from_mnemonic(mnemonic, NULL, &keydata1)) {
-        WALLY_FREE_STR(mnemonic);
+        wally_free_string(mnemonic);
         FAIL();
     }
 
     keychain_t keydata2 = { 0 };
     if (!keychain_derive_from_mnemonic(mnemonic, "passphrase123", &keydata2)) {
-        WALLY_FREE_STR(mnemonic);
+        wally_free_string(mnemonic);
         FAIL();
     }
 
     keychain_t keydata3 = { 0 };
     if (!keychain_derive_from_mnemonic(mnemonic, "different", &keydata3)) {
-        WALLY_FREE_STR(mnemonic);
+        wally_free_string(mnemonic);
         FAIL();
     }
 
-    WALLY_FREE_STR(mnemonic);
+    wally_free_string(mnemonic);
 
     // Check passphrases lead to completely different wallets
     if (any_fields_same(&keydata1, &keydata2) || any_fields_same(&keydata2, &keydata3)
@@ -238,8 +239,8 @@ static bool test_storage_with_pin(jade_process_t* process)
     }
     keychain_clear();
 
-    WALLY_FREE_STR(base58res);
-    WALLY_FREE_STR(base58res_copy);
+    wally_free_string(base58res);
+    wally_free_string(base58res_copy);
 
     // Check re-encrypting with new aeskey
     uint8_t new_aeskey[AES_KEY_LEN_256];
@@ -310,13 +311,13 @@ static bool test_storage_with_passphrase(jade_process_t* process, const size_t n
 
     keychain_t keydata = { 0 };
     if (!keychain_derive_from_mnemonic(mnemonic, "test123", &keydata)) {
-        WALLY_FREE_STR(mnemonic);
+        wally_free_string(mnemonic);
         FAIL();
     }
 
     keychain_set(&keydata, process->ctx.source, false);
     keychain_cache_mnemonic_entropy(mnemonic);
-    WALLY_FREE_STR(mnemonic);
+    wally_free_string(mnemonic);
 
     if (!keychain_store(aeskey, sizeof(aeskey))) {
         FAIL();
@@ -555,4 +556,5 @@ bool debug_selfcheck(jade_process_t* process)
     // PASS !
     return true;
 }
+#endif // CONFIG_DEBUG_MODE
 #endif // AMALGAMATED_BUILD

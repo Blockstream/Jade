@@ -1,5 +1,5 @@
 #include "descriptor.h"
-#include "selfcheck.h"
+#include "selfcheck_utils.h"
 
 #define INIT_DESC(d, s)                                                                                                \
     do {                                                                                                               \
