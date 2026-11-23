@@ -1,4 +1,5 @@
 #ifndef AMALGAMATED_BUILD
+#include <cbor.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -22,6 +23,7 @@
 #include "random.h"
 #include "serial.h"
 #include "storage.h"
+#include "utils/cbor_rpc.h"
 #include "utils/event.h"
 #include "utils/malloc_ext.h"
 #include "utils/util.h"
@@ -3128,4 +3130,68 @@ gui_activity_t* gui_display_splash(void)
     gui_set_current_activity(act);
     return act;
 }
+
+#ifdef CONFIG_LIBJADE
+static const char* const KINDS[]
+    = { "hsplit", "vsplit", "text", "fill", "button", "icon", "picture", "picture", "qrguide" };
+
+static void encode_view_node(CborEncoder* container, gui_view_node_t* node, const char* title)
+{
+    JADE_ASSERT(container && node);
+
+    struct view_node_text_data* text = node->kind == TEXT ? node_get_text_data(node) : NULL;
+    size_t num_children = 0;
+    for (const gui_view_node_t* child = node->child; child; child = child->sibling) {
+        ++num_children;
+    }
+
+    const size_t num_keys = 1 + (title != NULL) + (text != NULL) * 2 + (node->kind == BUTTON)
+        + (node->kind == BUTTON && node->is_selected) + (num_children > 0);
+    CborEncoder node_encoder;
+    JADE_ASSERT(cbor_encoder_create_map(container, &node_encoder, num_keys) == CborNoError);
+
+    add_string_to_map(&node_encoder, "kind", KINDS[node->kind]);
+    if (title != NULL) {
+        add_string_to_map(&node_encoder, "title", title);
+    }
+    if (text != NULL) {
+        add_string_to_map(&node_encoder, "text", text->text);
+        add_uint_to_map(&node_encoder, "color", text->color);
+    }
+    if (node->kind == BUTTON) {
+        add_uint_to_map(&node_encoder, "click_id", node_get_button_data(node)->click_event_id);
+        if (node->is_selected) {
+            add_boolean_to_map(&node_encoder, "selected", true);
+        }
+    }
+    if (num_children) {
+        // Encode children
+        JADE_ASSERT(cbor_encode_text_stringz(&node_encoder, "children") == CborNoError);
+
+        CborEncoder children_encoder;
+        JADE_ASSERT(cbor_encoder_create_array(&node_encoder, &children_encoder, num_children) == CborNoError);
+
+        for (gui_view_node_t* child = node->child; child; child = child->sibling) {
+            encode_view_node(&children_encoder, child, NULL);
+        }
+
+        JADE_ASSERT(cbor_encoder_close_container(&node_encoder, &children_encoder) == CborNoError);
+    }
+
+    JADE_ASSERT(cbor_encoder_close_container(container, &node_encoder) == CborNoError);
+}
+
+void gui_activity_encode_cbor(CborEncoder* container)
+{
+    JADE_ASSERT(container);
+
+    JADE_SEMAPHORE_TAKE(gui_mutex);
+    gui_activity_t* activity = gui_current_activity();
+    JADE_ASSERT(activity && activity->root_node);
+    encode_view_node(container, activity->root_node, activity->title);
+    JADE_SEMAPHORE_GIVE(gui_mutex);
+}
+
+void build_get_activity_cbor_reply(const void* ctx, CborEncoder* container) { gui_activity_encode_cbor(container); }
+#endif // CONFIG_LIBJADE
 #endif // AMALGAMATED_BUILD

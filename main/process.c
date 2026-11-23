@@ -158,6 +158,7 @@ void reply_attestation(const void* ctx, CborEncoder* container);
 #endif
 #ifdef CONFIG_LIBJADE
 void build_display_size_reply(const void* ctx, CborEncoder* container);
+void build_get_activity_cbor_reply(const void* ctx, CborEncoder* container);
 #endif
 
 static bool reply_fn_is_allowed(const cbor_encoder_fn_t fn)
@@ -171,7 +172,7 @@ static bool reply_fn_is_allowed(const cbor_encoder_fn_t fn)
         || fn == reply_attestation
 #endif
 #ifdef CONFIG_LIBJADE
-        || fn == build_display_size_reply
+        || fn == build_display_size_reply || fn == build_get_activity_cbor_reply
 #endif
         ;
 }

@@ -427,6 +427,13 @@ void process_libjade_request(const cbor_msg_t* const ctx)
     } else if (IS_JADE_REQUEST("get_display_size")) {
         jade_process_reply_to_message_result(ctx, buf, sizeof(buf), &ctx->source, build_display_size_reply);
         return;
+    } else if (IS_JADE_REQUEST("get_activity_cbor")) {
+        // The activity layout can be much larger than the above replies
+        const size_t reply_len = 1024u * 3;
+        uint8_t* const reply_buf = JADE_MALLOC_PREFER_SPIRAM(reply_len);
+        jade_process_reply_to_message_result(ctx, reply_buf, reply_len, NULL, build_get_activity_cbor_reply);
+        free(reply_buf);
+        return;
     } else if (IS_JADE_REQUEST("set_camera_bytes")) {
         const uint8_t* bytes = NULL;
         size_t bytes_len = 0;
