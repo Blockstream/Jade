@@ -184,6 +184,7 @@ void ota_free(void* ctx)
             JADE_ASSERT(err == ESP_OK);
             joctx->ota_handle = 0;
         }
+        free(joctx);
     }
 }
 
