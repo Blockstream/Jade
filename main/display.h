@@ -67,28 +67,15 @@ extern const color_t TFT_PINK;
 #define BOTTOM -9004
 
 // === Embedded fonts constants ===
+// (indices into FONT_DATA in display.c)
 #define DEFAULT_FONT 0
 #define DEJAVU18_FONT 1
 #define DEJAVU24_FONT 2
 #define UBUNTU16_FONT 3
-#define COMIC24_FONT 4
-#define MINYA24_FONT 5
-#define TOONEY32_FONT 6
-#define SMALL_FONT 7
-#define DEF_SMALL_FONT 8
-#define FONT_7SEG 9
-#define BIG_FONT 11
-#define SINCLAIR_M 12
-#define SINCLAIR_S 13
-#define SINCLAIR_INV_M 14
-#define SINCLAIR_INV_S 15
-#define RETRO_8X16 16
-#define VARIOUS_SYMBOLS_FONT 17
-#define VARIOUS_SYMBOLS_32_FONT 18
-#define BATTERY_FONT 19
-#define JADE_SYMBOLS_16x16_FONT 20
-#define JADE_SYMBOLS_16x32_FONT 21
-#define JADE_SYMBOLS_24x24_FONT 22
+#define VARIOUS_SYMBOLS_FONT 4
+#define JADE_SYMBOLS_16x16_FONT 5
+#define JADE_SYMBOLS_16x32_FONT 6
+#define JADE_SYMBOLS_24x24_FONT 7
 
 void display_init(TaskHandle_t* gui_h);
 bool display_flip_orientation(bool flipped_orientation);

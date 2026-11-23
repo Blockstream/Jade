@@ -78,25 +78,26 @@ uint8_t GUI_STATUS_BAR_HEIGHT = HOME_SCREEN_DEEP_STATUS_BAR ? 44 : 24;
 uint8_t GUI_TITLE_FONT = UBUNTU16_FONT;
 uint8_t GUI_DEFAULT_FONT = DEJAVU18_FONT;
 
-extern const unsigned char tft_SmallFont[];
 extern const unsigned char tft_DefaultFont[];
 extern const unsigned char tft_Dejavu18[];
 extern const unsigned char tft_Dejavu24[];
 extern const unsigned char tft_Ubuntu16[];
-extern const unsigned char tft_Comic24[];
-extern const unsigned char tft_minya24[];
-extern const unsigned char tft_tooney32[];
-extern const unsigned char tft_def_small[];
-extern const unsigned char tft_BigFont[];
-extern const unsigned char tft_Sinclair_M[];
-extern const unsigned char tft_Sinclair_S[];
-extern const unsigned char tft_Retro8x16[];
 extern const unsigned char tft_various_symbols[];
-extern const unsigned char tft_Various_Symbols_32x32[];
-extern const unsigned char tft_Battery_24x48[];
 extern const unsigned char jade_symbols_16x16[];
 extern const unsigned char jade_symbols_16x32[];
 extern const unsigned char jade_symbols_24x24[];
+
+// Position must match the font constants in display.h
+static const uint8_t* const FONT_DATA[] = {
+    tft_DefaultFont, // DEFAULT_FONT
+    tft_Dejavu18, // DEJAVU18_FONT
+    tft_Dejavu24, // DEJAVU24_FONT
+    tft_Ubuntu16, // UBUNTU16_FONT
+    tft_various_symbols, // VARIOUS_SYMBOLS_FONT
+    jade_symbols_16x16, // JADE_SYMBOLS_16x16_FONT
+    jade_symbols_16x32, // JADE_SYMBOLS_16x32_FONT
+    jade_symbols_24x24, // JADE_SYMBOLS_24x24_FONT
+};
 
 const color_t TFT_BLACK = 0x0000;
 const color_t TFT_NAVY = 0x0F00;
@@ -743,47 +744,8 @@ static void get_max_width_height(void)
 
 void display_set_font(const uint8_t font)
 {
-    const uint8_t* font_data;
-
-    if (font == DEJAVU18_FONT) {
-        font_data = tft_Dejavu18;
-    } else if (font == DEJAVU24_FONT) {
-        font_data = tft_Dejavu24;
-    } else if (font == UBUNTU16_FONT) {
-        font_data = tft_Ubuntu16;
-    } else if (font == COMIC24_FONT) {
-        font_data = tft_Comic24;
-    } else if (font == MINYA24_FONT) {
-        font_data = tft_minya24;
-    } else if (font == TOONEY32_FONT) {
-        font_data = tft_tooney32;
-    } else if (font == SMALL_FONT) {
-        font_data = tft_SmallFont;
-    } else if (font == DEF_SMALL_FONT) {
-        font_data = tft_def_small;
-    } else if (font == BIG_FONT) {
-        font_data = tft_BigFont;
-    } else if (font == SINCLAIR_M) {
-        font_data = tft_Sinclair_M;
-    } else if (font == SINCLAIR_S) {
-        font_data = tft_Sinclair_S;
-    } else if (font == RETRO_8X16) {
-        font_data = tft_Retro8x16;
-    } else if (font == VARIOUS_SYMBOLS_FONT) {
-        font_data = tft_various_symbols;
-    } else if (font == VARIOUS_SYMBOLS_32_FONT) {
-        font_data = tft_Various_Symbols_32x32;
-    } else if (font == BATTERY_FONT) {
-        font_data = tft_Battery_24x48;
-    } else if (font == JADE_SYMBOLS_16x16_FONT) {
-        font_data = jade_symbols_16x16;
-    } else if (font == JADE_SYMBOLS_16x32_FONT) {
-        font_data = jade_symbols_16x32;
-    } else if (font == JADE_SYMBOLS_24x24_FONT) {
-        font_data = jade_symbols_24x24;
-    } else {
-        font_data = tft_DefaultFont;
-    }
+    const uint8_t* const font_data
+        = (font < sizeof(FONT_DATA) / sizeof(FONT_DATA[0])) ? FONT_DATA[font] : tft_DefaultFont;
 
     if (font_data == cfont.font && cfont.max_x_size) {
         return;
