@@ -539,8 +539,10 @@ static bool psbt_update_outputs(const network_t network_id, struct wally_psbt* p
 
             if (wally_psbt_get_output_script_len(psbt, index, &written) != WALLY_OK || !written) {
                 // Fee output
-                JADE_ASSERT(!(outinfo->flags & OUTPUT_FLAG_CONFIDENTIAL));
-                JADE_ASSERT(outinfo->flags & OUTPUT_FLAG_HAS_UNBLINDED);
+                if ((outinfo->flags & OUTPUT_FLAG_CONFIDENTIAL) || !(outinfo->flags & OUTPUT_FLAG_HAS_UNBLINDED)) {
+                    *errmsg = "Fee output (without script) cannot be blinded";
+                    return false;
+                }
                 // Fee outputs can't be ours or change: skip further processing
                 JADE_ASSERT(!(outinfo->flags & (OUTPUT_FLAG_IS_OURS | OUTPUT_FLAG_CHANGE)));
                 continue;

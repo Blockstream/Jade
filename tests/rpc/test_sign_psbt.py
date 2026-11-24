@@ -1,7 +1,6 @@
 # FIXME: Add tests for:
 # - Mixed wallet and non-wallet inputs
 # - Unusual input and change paths
-# - Negative test cases (invalid PSBTs)
 from . import *
 
 
@@ -39,6 +38,7 @@ def _test_sign_psbt(jade, test_case):
         assert 'expected_output' not in test_case, f'FAILED: {err.message}: {test_case}'
         # Check expected error
         assert err.message == test_case['expected_error'], err.message
+        assert err.code == JadeError.BAD_PARAMETERS, err.code
         return
 
     # Otherwise, should have worked, check expected output

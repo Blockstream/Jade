@@ -57,20 +57,28 @@ bool params_txn_validate(const network_t network_id, const bool for_liquid, cons
 
     for (size_t i = 0; i < tx->num_outputs; ++i) {
         const struct wally_tx_output* const txout = tx->outputs + i;
-        JADE_ASSERT(txout->asset && txout->asset_len == WALLY_TX_ASSET_CT_LEN);
-        JADE_ASSERT(txout->value && txout->value_len);
+
+        if (!txout->asset || txout->asset_len != WALLY_TX_ASSET_CT_LEN) {
+            *errmsg = "Invalid output asset";
+            return false;
+        }
         const uint8_t explicit_prefix = WALLY_TX_ASSET_CT_EXPLICIT_PREFIX;
         const bool is_explicit_asset = txout->asset[0] == explicit_prefix;
+        if (!txout->value || !txout->value_len) {
+            *errmsg = "Invalid output value";
+            return false;
+        }
         const bool is_explicit_value = txout->value[0] == explicit_prefix;
 
         if (is_explicit_asset != is_explicit_value) {
             *errmsg = "Output asset and value blinding inconsistent";
             return false;
         }
-        if (is_explicit_value) {
-            JADE_ASSERT(txout->value_len == WALLY_TX_ASSET_CT_VALUE_UNBLIND_LEN);
-        } else {
-            JADE_ASSERT(txout->value_len == WALLY_TX_ASSET_CT_VALUE_LEN);
+        const size_t expected_value_len
+            = is_explicit_value ? WALLY_TX_ASSET_CT_VALUE_UNBLIND_LEN : WALLY_TX_ASSET_CT_VALUE_LEN;
+        if (txout->value_len != expected_value_len) {
+            *errmsg = "Invalid output value";
+            return false;
         }
 
         if (tx->outputs[i].script) {
@@ -697,7 +705,10 @@ bool validate_elements_outputs(const network_t network_id, const struct wally_tx
         // If the output has been verified as belonging to this wallet, we can
         // use it to validate some part of any passed input- or output- summary.
         if (outinfo->flags & OUTPUT_FLAG_IS_OURS) {
-            JADE_ASSERT(outinfo->flags & OUTPUT_FLAG_HAS_UNBLINDED);
+            if (!(outinfo->flags & OUTPUT_FLAG_HAS_UNBLINDED)) {
+                *errmsg = "Missing blinding information for wallet output";
+                return false;
+            }
 
             bool is_valid;
             if (outinfo->flags & OUTPUT_FLAG_CHANGE) {
