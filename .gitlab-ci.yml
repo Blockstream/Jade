@@ -61,7 +61,7 @@ include:
     - pushd /opt/esp/idf && . ./export.sh && popd
     - idf.py all size-components size
     - ./tools/fwprep.py build/jade.bin build
-    - ./tools/mkindex.py build $(basename $(ls build/*_fw.bin) | cut -d'_' -f1)
+    - ./tools/mkindex.py build 0.0.0 $(basename $(ls build/*_fw.bin) | cut -d'_' -f1)
     - cp sdkconfig sdkconfig.defaults build/
     - cp components/esp32_bsdiff/bsdiff.* build/
   after_script:

@@ -121,14 +121,18 @@ if __name__ == '__main__':
     jadehandler = logging.StreamHandler()
     logger.addHandler(jadehandler)
 
-    assert len(sys.argv) in [3, 4], f'Usage: {sys.argv[0]} <directory> <ver_stable> [<ver_beta>]'
-    dir, vstable, vbeta = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
+    usage = f'Usage: {sys.argv[0]} <directory> <min_version> <ver_stable> [<ver_beta>]'
+    assert len(sys.argv) in [4, 5], usage
+    dir, min_version, vstable = sys.argv[1], sys.argv[2], sys.argv[3]
+    vbeta = sys.argv[4] if len(sys.argv) == 5 else None
     assert os.path.exists(dir) and os.path.isdir(dir), f'Directory {dir} not found.'
+    assert len(min_version.split('.')) == 3, f'Unexpected min_version {min_version}'
 
     # Gather the metadata for the existing base directory including delta patches.
     # Change to given directory, so all file paths are generated relative to this root
     os.chdir(dir)
     data = process_current_directory(vstable, vbeta)
+    data['min_version'] = min_version
 
     # Write as index file (just filename, now we have chdir()'d)
     # NOTE: this will be 'newdir' if one was passed, otherwise 'basedir'

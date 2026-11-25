@@ -6,13 +6,14 @@ STAGING="staging"
 UPLOAD="upload"
 WORKING_DIR="${STAGING}/${UPLOAD}"
 
-if [ -z "${1}" ]
+if [ -z "${1}" -o -z "${2}" ]
 then
-  echo "Usage ${0} <stable-version> [ <beta version> ]"
+  echo "Usage ${0} <min-version> <stable-version> [ <beta version> ]"
   exit 1
 fi
-VER_STABLE="${1}"
-VER_BETA="${2}"
+MIN_VER="${1}"
+VER_STABLE="${2}"
+VER_BETA="${3}"
 
 # Relative paths from where it will be referenced in
 # jade/release/staging/upload/<hw flavour>
@@ -22,6 +23,6 @@ pushd "${WORKING_DIR}"
 for hwdir in ${HWDIRS}
 do
   echo "Generating index file for ${hwdir}"
-  "${MKINDEX}" "${hwdir}" "${VER_STABLE}" "${VER_BETA}"
+  "${MKINDEX}" "${hwdir}" "${MIN_VER}" "${VER_STABLE}" "${VER_BETA}"
 done
 popd
