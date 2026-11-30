@@ -109,19 +109,18 @@ bool rpc_message_valid(const CborValue* message)
     return true;
 }
 
-bool rpc_request_valid(const CborValue* request)
+bool rpc_method_valid(const CborValue* request)
 {
-    if (!rpc_message_valid(request)) {
+    if (!request || !cbor_value_is_valid(request) || !cbor_value_is_map(request)) {
         return false;
     }
 
     size_t written = 0;
     rpc_get_string_len(CBOR_RPC_TAG_METHOD, request, &written);
-    if (written == 0 || written > MAXLEN_METHOD) {
-        return false;
-    }
-    return true;
+    return written > 0 && written <= MAXLEN_METHOD;
 }
+
+bool rpc_request_valid(const CborValue* request) { return rpc_message_valid(request) && rpc_method_valid(request); }
 
 static bool get_skip(const uint8_t lencode, size_t* skip_out)
 {

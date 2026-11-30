@@ -276,11 +276,7 @@ bool bcur_parse_jade_message(const uint8_t* cbor, size_t cbor_len, CborParser* p
 
     // Caller can optionally pass the expected method name - if so this is verified.
     if (expected_method) {
-        size_t method_len = 0;
-        const char* method = NULL;
-        rpc_get_method(root, &method, &method_len);
-        if (!method || !method_len || strncmp(expected_method, method, method_len)
-            || method_len != strlen(expected_method)) {
+        if (!rpc_method_valid(root) || !rpc_is_method(root, expected_method)) {
             JADE_LOGE("Failed to read expected method name");
             return false;
         }

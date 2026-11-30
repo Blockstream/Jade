@@ -38,6 +38,7 @@ WARN_UNUSED_RESULT bool cbor_print_error_for(const char* id, int code, const cha
 
 // Parse input
 bool rpc_message_valid(const CborValue* message);
+bool rpc_method_valid(const CborValue* request);
 bool rpc_request_valid(const CborValue* request);
 void rpc_get_id(const CborValue* value, char* data, size_t datalen, size_t* written);
 void rpc_get_id_ptr(const CborValue* value, const char** data, size_t* written);
