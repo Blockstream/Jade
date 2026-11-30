@@ -7,8 +7,12 @@
 #include "jade_wally_verify.h"
 #include "util.h"
 
+#include <string.h>
+
+#include <wally_crypto.h>
 #include <wally_map.h>
 #include <wally_psbt.h>
+#include <wally_script.h>
 
 // Ensure a taproot input/output is single-key and keypath-only
 // (until taproots with scripts are supported)
@@ -208,5 +212,83 @@ bool key_iter_get_path_at(
 bool key_iter_get_path(const key_iter* iter, uint32_t* path, const size_t path_len, size_t* written)
 {
     return key_iter_get_path_at(iter, iter->key_index, path, path_len, written);
+}
+
+// Whether a script contains a key hash, ie. a miniscript pk_h/pkh:
+// OP_DUP OP_HASH160 <20 byte hash> OP_EQUALVERIFY
+// A match inside other pushed data is possible, but harmless to the caller.
+static bool script_has_key_hash(const uint8_t* script, const size_t script_len)
+{
+    const uint8_t prefix[] = { OP_DUP, OP_HASH160, HASH160_LEN };
+    const size_t pattern_len = sizeof(prefix) + HASH160_LEN + 1;
+    for (size_t i = 0; i + pattern_len <= script_len; ++i) {
+        if (!memcmp(script + i, prefix, sizeof(prefix)) && script[i + pattern_len - 1] == OP_EQUALVERIFY) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether any of the scripts an input carries contains a key hash
+static bool input_has_key_hash(const struct wally_psbt_input* input)
+{
+    // The field types of the redeem script and witness script, from BIP-174
+    const uint32_t script_types[] = { 0x04, 0x05 };
+    for (size_t i = 0; i < sizeof(script_types) / sizeof(script_types[0]); ++i) {
+        const struct wally_map_item* const item = wally_map_get_integer(&input->psbt_fields, script_types[i]);
+        if (item && script_has_key_hash(item->value, item->value_len)) {
+            return true;
+        }
+    }
+    for (size_t i = 0; i < input->taproot_leaf_scripts.num_items; ++i) {
+        const struct wally_map_item* const leaf = &input->taproot_leaf_scripts.items[i];
+        if (script_has_key_hash(leaf->value, leaf->value_len)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void psbt_trim(struct wally_psbt* psbt)
+{
+    JADE_ASSERT(psbt);
+
+    size_t is_elements = 0;
+    JADE_WALLY_VERIFY(wally_psbt_is_elements(psbt, &is_elements));
+    if (is_elements) {
+        return; // Liquid: PSETs are returned as given
+    }
+
+    JADE_WALLY_VERIFY(wally_map_clear(&psbt->global_xpubs));
+
+    for (size_t i = 0; i < psbt->num_inputs; ++i) {
+        struct wally_psbt_input* const input = &psbt->inputs[i];
+        if (input->witness_utxo) {
+            // The previous tx only proves the amount to a signer. It is kept
+            // where it is the only description of the output being spent.
+            JADE_WALLY_VERIFY(wally_psbt_input_set_utxo(input, NULL));
+        }
+        JADE_WALLY_VERIFY(wally_psbt_input_set_taproot_internal_key(input, NULL, 0));
+        if (!input_has_key_hash(input)) {
+            // The key origins are only used to find the keys to sign with.
+            // They are kept where a script has a key hash, as they are then
+            // also where a finalizer finds the public key that it is for.
+            JADE_WALLY_VERIFY(wally_map_clear(&input->keypaths));
+            JADE_WALLY_VERIFY(wally_map_clear(&input->taproot_leaf_hashes));
+            JADE_WALLY_VERIFY(wally_map_clear(&input->taproot_leaf_paths));
+        }
+    }
+
+    for (size_t i = 0; i < psbt->num_outputs; ++i) {
+        // Everything here only lets a signer identify the output
+        struct wally_psbt_output* const output = &psbt->outputs[i];
+        JADE_WALLY_VERIFY(wally_psbt_output_set_redeem_script(output, NULL, 0));
+        JADE_WALLY_VERIFY(wally_psbt_output_set_witness_script(output, NULL, 0));
+        JADE_WALLY_VERIFY(wally_psbt_output_set_taproot_internal_key(output, NULL, 0));
+        JADE_WALLY_VERIFY(wally_map_clear(&output->taproot_tree));
+        JADE_WALLY_VERIFY(wally_map_clear(&output->keypaths));
+        JADE_WALLY_VERIFY(wally_map_clear(&output->taproot_leaf_hashes));
+        JADE_WALLY_VERIFY(wally_map_clear(&output->taproot_leaf_paths));
+    }
 }
 #endif // AMALGAMATED_BUILD

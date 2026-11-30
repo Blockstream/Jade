@@ -64,4 +64,18 @@ void key_iter_get_fingerprint_at(const key_iter* iter, size_t key_index, uint8_t
 WARN_UNUSED_RESULT bool key_iter_get_path_at(
     const key_iter* iter, size_t key_index, uint32_t* path, size_t path_len, size_t* written);
 
+/* Reduce the size of a PSBT that is being returned to the app that created it.
+ * Removes what only a signer needs, all of which the creator already holds:
+ *   - previous txs, for inputs that also have a witness utxo
+ *   - bip32 derivations and taproot internal keys
+ *   - global xpubs
+ *   - output redeem/witness scripts and taproot trees
+ * The tx, its signatures and everything needed to finalize it are kept, so the
+ * result can be finalized as-is or combined with the original. That includes
+ * the bip32 derivations of an input whose scripts contain a key hash, as a
+ * finalizer needs the public key the hash is for.
+ * PSETs are left unchanged.
+ */
+void psbt_trim(struct wally_psbt* psbt);
+
 #endif /* PSBT_H_ */

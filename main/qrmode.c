@@ -20,6 +20,7 @@
 #include "utils/address.h"
 #include "utils/malloc_ext.h"
 #include "utils/network.h"
+#include "utils/psbt.h"
 #include "utils/util.h"
 #include "wallet.h"
 
@@ -1110,6 +1111,10 @@ static bool parse_sign_display_bcur_psbt_qr(const uint8_t* cbor, const size_t cb
         }
         goto cleanup;
     }
+
+    // The wallet app has the PSBT it gave us to sign - return only what it needs
+    // to complete the tx, so that it has fewer QR frames to scan.
+    psbt_trim(psbt);
 
     // Build BCUR message holding the signed PSBT
     uint8_t* cbor_signed = NULL;
