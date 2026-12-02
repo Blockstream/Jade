@@ -157,6 +157,13 @@ esp_err_t nvs_set_blob(nvs_handle_t handle, const char* key, const void* value, 
     return ret == WALLY_OK ? ESP_OK : ESP_FAIL;
 }
 
+// A simplified emulation of nvs_find_key with no type support.
+esp_err_t nvs_find_key(nvs_handle_t handle, const char* key, nvs_type_t* out_type)
+{
+    JADE_ASSERT(!out_type);
+    return wally_map_get(handle, (const unsigned char*)key, strlen(key)) ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+}
+
 esp_err_t nvs_get_blob(nvs_handle_t handle, const char* key, void* out_value, size_t* length)
 {
     const struct wally_map_item* item = wally_map_get(handle, (const unsigned char*)key, strlen(key));
@@ -190,6 +197,9 @@ esp_err_t nvs_get_u32(nvs_handle_t handle, const char* key, uint32_t* out_value)
     size_t length = sizeof(le_value);
     const esp_err_t ret = nvs_get_blob(handle, key, &le_value, &length);
     if (ret == ESP_OK) {
+        if (length != sizeof(le_value)) {
+            return ESP_FAIL;
+        }
         *out_value = le32toh(le_value);
     }
     return ret;
