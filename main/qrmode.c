@@ -1300,6 +1300,10 @@ void handle_scan_qr(void)
             if (!handle_bcur_bytes(data, data_len)) {
                 JADE_LOGE("Processing BC-UR BYTES failed");
             }
+        } else if (!strcasecmp(type, BCUR_TYPE_CRYPTO_OUTPUT)) {
+            // Output descriptor QR
+            JADE_LOGW("Scanned output descriptor QR when expecting Jade multisig export");
+            await_error_2("Output descriptor QR", "Use Jade Multisig export");
         } else {
             // Other - unhandled
             JADE_LOGW("Unhandled BC-UR type: %s", type);

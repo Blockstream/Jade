@@ -19,6 +19,7 @@ bool deserialise_psbt(const uint8_t* bytes, size_t bytes_len, struct wally_psbt*
 bool serialise_psbt(const struct wally_psbt* psbt, uint8_t** output, size_t* output_len);
 
 const char BCUR_TYPE_CRYPTO_BIP39[] = "crypto-bip39";
+const char BCUR_TYPE_CRYPTO_OUTPUT[] = "crypto-output";
 const char BCUR_TYPE_CRYPTO_ACCOUNT[] = "crypto-account";
 const char BCUR_TYPE_CRYPTO_HDKEY[] = "crypto-hdkey";
 const char BCUR_TYPE_CRYPTO_PSBT[] = "crypto-psbt";
@@ -28,7 +29,6 @@ const char BCUR_TYPE_JADE_UPDPS[] = "jade-updps";
 const char BCUR_TYPE_JADE_BIP8539_REQUEST[] = "jade-bip8539-request";
 const char BCUR_TYPE_JADE_BIP8539_REPLY[] = "jade-bip8539-reply";
 const char BCUR_TYPE_BYTES[] = "bytes";
-
 static const char BCUR_PREFIX[] = "ur:";
 
 // Index is QR 'version' (ie size), value is the capacity of
