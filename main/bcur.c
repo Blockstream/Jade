@@ -19,6 +19,7 @@ bool deserialise_psbt(const uint8_t* bytes, size_t bytes_len, struct wally_psbt*
 bool serialise_psbt(const struct wally_psbt* psbt, uint8_t** output, size_t* output_len);
 
 const char BCUR_TYPE_CRYPTO_BIP39[] = "crypto-bip39";
+const char BCUR_TYPE_CRYPTO_OUTPUT[] = "crypto-output";
 const char BCUR_TYPE_CRYPTO_ACCOUNT[] = "crypto-account";
 const char BCUR_TYPE_CRYPTO_HDKEY[] = "crypto-hdkey";
 const char BCUR_TYPE_CRYPTO_PSBT[] = "crypto-psbt";
