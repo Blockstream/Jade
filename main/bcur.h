@@ -14,6 +14,7 @@ struct wally_psbt;
 
 // Some BC-UR 'type' strings
 extern const char BCUR_TYPE_CRYPTO_BIP39[];
+extern const char BCUR_TYPE_CRYPTO_OUTPUT[];
 extern const char BCUR_TYPE_CRYPTO_ACCOUNT[];
 extern const char BCUR_TYPE_CRYPTO_HDKEY[];
 extern const char BCUR_TYPE_CRYPTO_PSBT[];
