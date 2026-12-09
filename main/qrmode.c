@@ -1159,6 +1159,7 @@ static bool parse_sign_display_bcur_psbt_qr(const uint8_t* cbor, const size_t cb
     const char* message[] = { "Scan with", "wallet", "app" };
     display_bcur_qr(message, 3, BCUR_TYPE_CRYPTO_PSBT, cbor_signed, cbor_signed_len, "blkstrm.com/psbt");
     ret = true;
+    free(cbor_signed);
 
 cleanup:
     JADE_WALLY_VERIFY(wally_psbt_free(psbt));
