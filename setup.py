@@ -38,7 +38,7 @@ setup(
         'jadepy'
     ],
     install_requires=[
-        'cbor2>=5.9.0,<6.0.0',
+        'cbor2>=5.9.0',
         'pyserial>=3.5.0,<4.0.0'
     ],
     extras_require={
