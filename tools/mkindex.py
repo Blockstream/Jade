@@ -107,7 +107,7 @@ def process_current_directory(vstable, vbeta):
             if desc:
                 _add_to_release(desc)
             else:
-                logging.error(f'Skipping unhandled file: {fwname}')
+                logger.error(f'Skipping unhandled file: {fwname}')
         except Exception as e:
             logger.error(f'Skipping "{fwname}": {e}')
 

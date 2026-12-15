@@ -126,7 +126,7 @@ try:
 
             f = f.json() if use_json else f.text if f.encoding else f.content
         except Exception as e:
-            logging.error(e)
+            logger.error(e)
             f = None
 
         return {'body': f}
