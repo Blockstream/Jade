@@ -853,7 +853,7 @@ bool bcur_check_fragment_sizes(void)
     const uint8_t versions[] = { 4, 6, 12 }; // the versions & ur-types of interest
     const char* types[] = { BCUR_TYPE_CRYPTO_PSBT, BCUR_TYPE_CRYPTO_ACCOUNT, BCUR_TYPE_CRYPTO_HDKEY, BCUR_TYPE_JADE_PIN,
         BCUR_TYPE_JADE_BIP8539_REPLY };
-    uint8_t payload[4096];
+    uint8_t payload[4096] = { 0 };
 
     for (uint8_t iver = 0; iver < sizeof(versions); ++iver) {
         const uint8_t ver = versions[iver];
