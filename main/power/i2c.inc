@@ -8,7 +8,11 @@
 static i2c_master_bus_handle_t master_bus_handle = NULL;
 static SemaphoreHandle_t i2c_mutex = NULL;
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+#define I2C_TIMEOUT 100
+#else
 #define I2C_TIMEOUT -1
+#endif
 
 #define I2C_CHECK_RET(expr)                                                                                            \
     do {                                                                                                               \

@@ -12,6 +12,8 @@ typedef void* esp_lcd_panel_handle_t;
 #else
 #include <driver/gpio.h>
 
+#include <esp_attr.h>
+#include <wally_core.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
@@ -50,8 +52,16 @@ static void set_gpio_high(gpio_num_t num)
 #include <driver/spi_common.h>
 #endif
 
+// S3 Pro LCD SPI transfers from PSRAM previously needed temporary internal
+// DMA allocations. Reserve one internal strip at link time, and wait for its
+// DMA completion before reusing it. No PSRAM DMA or dynamic bounce buffers.
+#if defined(ESP_PLATFORM) && defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) \
+    && defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER) && CONFIG_PIN_NUM_DATA0 == -1
+#define S3PRO_LCD_STAGED_DMA 1
+#endif
+
 #ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER
-#ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE
+#if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE) && !defined(S3PRO_LCD_STAGED_DMA)
 static color_t** _disp_buf = NULL;
 static uint8_t buffer_selected = 0;
 #endif // CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE
@@ -67,7 +77,25 @@ static color_t* disp_buf = NULL;
 
 #define TRANSFER_QUEUE_DEPTH 8
 
-#if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER) && !defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE)
+#ifdef S3PRO_LCD_STAGED_DMA
+// 480 x 8 x RGB565 = 7680 bytes. The buffer is internal and DMA capable;
+// align for both the SPI DMA engine and transfer length requirements.
+static DMA_ATTR color_t s3pro_lcd_stage[CONFIG_DISPLAY_WIDTH * TRANSFER_BUFFER_LINES] __attribute__((aligned(64)));
+static SemaphoreHandle_t s3pro_lcd_done = NULL;
+
+static bool s3pro_lcd_color_done(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_io_event_data_t* edata, void* user_ctx)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s3pro_lcd_done, &woken);
+    if (woken) {
+        portYIELD_FROM_ISR();
+    }
+    return false;
+}
+#endif
+
+#if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER) && !defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE) \
+    && !defined(S3PRO_LCD_STAGED_DMA)
 static bool color_trans_done(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_io_event_data_t* edata, void* user_ctx)
 {
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
@@ -162,10 +190,15 @@ static void esp_lcd_init(void* _ignored)
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .spi_mode = 0,
+#if defined(S3PRO_LCD_STAGED_DMA)
+        .on_color_trans_done = s3pro_lcd_color_done,
+        .trans_queue_depth = 1,
+#else
 #if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER) && !defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE)
         .on_color_trans_done = color_trans_done,
 #endif
         .trans_queue_depth = TRANSFER_QUEUE_DEPTH,
+#endif
 #if defined(CONFIG_BOARD_TYPE_JADE_V2_ANY)
         .flags.psram_dma_direct = 1
 #endif
@@ -252,7 +285,7 @@ void display_hw_init(TaskHandle_t* gui_handle)
 
     gui_h = gui_handle;
 
-#ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE
+#if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE) && !defined(S3PRO_LCD_STAGED_DMA)
     _disp_buf = JADE_MALLOC_PREFER_SPIRAM(2 * sizeof(color_t*));
     _disp_buf[0]
         = JADE_MALLOC_PREFER_SPIRAM_ALIGNED(CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT * sizeof(color_t), 16);
@@ -261,9 +294,14 @@ void display_hw_init(TaskHandle_t* gui_handle)
     disp_buf = _disp_buf[0];
 #endif
 #ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER
-#ifndef CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE
+#if !defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE) || defined(S3PRO_LCD_STAGED_DMA)
     disp_buf = JADE_MALLOC_PREFER_SPIRAM_ALIGNED(CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT * sizeof(color_t), 16);
 #endif
+#endif
+#ifdef S3PRO_LCD_STAGED_DMA
+    // Each draw has its own completion signal, independent of GUI task notifications.
+    s3pro_lcd_done = xSemaphoreCreateBinary();
+    JADE_ASSERT(s3pro_lcd_done);
 #endif
 #ifndef CONFIG_LIBJADE
     /* We have to initialize the lcd on the same core we are going to call it from,
@@ -386,7 +424,7 @@ uint16_t* display_hw_get_buffer(void) { return disp_buf; }
 
 #endif
 
-#ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE
+#if defined(CONFIG_DISPLAY_FULL_FRAME_BUFFER_DOUBLE) && !defined(S3PRO_LCD_STAGED_DMA)
 static inline void switch_buffer(void)
 {
     buffer_selected = 1 - buffer_selected;
@@ -397,11 +435,46 @@ static inline void switch_buffer(void)
 }
 #endif
 
+#ifdef S3PRO_LCD_STAGED_DMA
+static esp_err_t s3pro_lcd_flush_staged(void)
+{
+    for (int y = 0; y < CONFIG_DISPLAY_HEIGHT; y += TRANSFER_BUFFER_LINES) {
+        const int remaining = CONFIG_DISPLAY_HEIGHT - y;
+        const int rows = remaining < TRANSFER_BUFFER_LINES ? remaining : TRANSFER_BUFFER_LINES;
+        const size_t bytes = (size_t)CONFIG_DISPLAY_WIDTH * rows * sizeof(color_t);
+
+        // A stale completion is an unexpected driver state; never reuse an
+        // in-flight buffer or display partially updated transaction details.
+        if (xSemaphoreTake(s3pro_lcd_done, 0) == pdTRUE) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        jmemcpy(s3pro_lcd_stage, disp_buf + (size_t)y * CONFIG_DISPLAY_WIDTH, bytes);
+        const esp_err_t err = esp_lcd_panel_draw_bitmap(ph, 0, y, CONFIG_DISPLAY_WIDTH, y + rows, s3pro_lcd_stage);
+        if (err != ESP_OK) {
+            return err;
+        }
+        // The LCD SPI IO callback is issued only after the final color
+        // transaction of this draw. Do not modify the stage until then.
+        if (xSemaphoreTake(s3pro_lcd_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
+            return ESP_ERR_TIMEOUT;
+        }
+    }
+
+    // No additional copy of potentially sensitive display pixels survives a flush.
+    wally_bzero(s3pro_lcd_stage, sizeof(s3pro_lcd_stage));
+    return ESP_OK;
+}
+#endif
+
 #ifdef CONFIG_DISPLAY_FULL_FRAME_BUFFER
 /* flushing is only necessary and useful if we do any kind of large buffering (i.e. if we have spiram and a
  * single/double full screen buffer) */
 void display_hw_flush(void)
 {
+#ifdef S3PRO_LCD_STAGED_DMA
+    // Only one PSRAM framebuffer is needed because staged flush is synchronous.
+    ESP_ERROR_CHECK(s3pro_lcd_flush_staged());
+#else
 #ifndef CONFIG_LIBJADE
     ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(ph, 0, 0, CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT, disp_buf));
 #endif // CONFIG_LIBJADE
@@ -412,6 +485,7 @@ void display_hw_flush(void)
     /* if we only have one frame buffer we always wait for it to written */
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 #endif
+#endif // S3PRO_LCD_STAGED_DMA
 }
 #endif // FRAME BUFFER
 #endif // AMALGAMATED_BUILD

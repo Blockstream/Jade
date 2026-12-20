@@ -187,6 +187,15 @@ bool jade_camera_scan_qr(
     jade_camera_process_images(qr_recognize, qr_data, show_camera_ui, text_label, show_click_button, qr_guide_type,
         help_url, qr_data->progress_bar, &camera_act);
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    // HOME must cancel even if QR recognition completed concurrently with
+    // the request. Do not return or use that scan result.
+    if (gui_s3pro_home_pending()) {
+        memset(qr_data->data, 0, sizeof(qr_data->data));
+        qr_data->len = 0;
+    }
+#endif
+
     // Destroy the camera activity that was created by the camera task
     // and restore the previous activity.
     if (camera_act) {

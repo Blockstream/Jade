@@ -285,6 +285,10 @@ typedef enum {
     BTN_QR_OPTIONS_EXIT,
     BTN_QR_DISPLAY_EXIT,
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    BTN_S3PRO_TOUCH_HOME,
+#endif
+
     // NOTE: Always leave these ones last as keyboard buttons use
     // BTN_KEYBOARD_ASCII_OFFSET + <ascii-value>
     BTN_KEYBOARD_BACKSPACE,

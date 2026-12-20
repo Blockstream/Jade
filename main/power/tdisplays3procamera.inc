@@ -6,6 +6,9 @@
 
 #include "power/i2c.inc"
 #include <esp_sleep.h>
+#include <driver/gpio.h>
+#include <esp_rom_gpio.h>
+#include <soc/gpio_sig_map.h>
 
 #define SY6970_I2C_ADDRESS 0x6A
 
@@ -36,6 +39,15 @@
 
 static i2c_master_dev_handle_t sy6970 = NULL;
 
+// Camera sensor probing/programming and removing SCCB devices must not
+// overlap with PMU operations. The touch task is paused separately.
+bool s3pro_camera_bus_lock(void)
+{
+    return i2c_mutex && xSemaphoreTake(i2c_mutex, pdMS_TO_TICKS(1000)) == pdTRUE;
+}
+
+void s3pro_camera_bus_unlock(void) { JADE_SEMAPHORE_GIVE(i2c_mutex); }
+
 static esp_err_t sy6970_read_register(const uint8_t register_address, uint8_t* const value)
 {
     JADE_ASSERT(value);
@@ -52,7 +64,9 @@ static esp_err_t sy6970_read_register_locked(const uint8_t register_address, uin
 {
     JADE_ASSERT(i2c_mutex);
 
-    JADE_SEMAPHORE_TAKE(i2c_mutex);
+    if (xSemaphoreTake(i2c_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
     const esp_err_t ret = sy6970_read_register(register_address, value);
     JADE_SEMAPHORE_GIVE(i2c_mutex);
 
@@ -66,7 +80,9 @@ static esp_err_t sy6970_update_bits(const uint8_t register_address, const uint8_
 {
     JADE_ASSERT(i2c_mutex);
 
-    JADE_SEMAPHORE_TAKE(i2c_mutex);
+    if (xSemaphoreTake(i2c_mutex, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
 
     uint8_t value;
     esp_err_t ret = sy6970_read_register(register_address, &value);
@@ -123,7 +139,23 @@ esp_err_t power_screen_on(void) { return ESP_OK; }
 esp_err_t power_backlight_on(const uint8_t brightness) { return ESP_OK; }
 esp_err_t power_backlight_off(void) { return ESP_OK; }
 esp_err_t power_camera_on(void) { return ESP_OK; }
-esp_err_t power_camera_off(void) { return ESP_OK; }
+esp_err_t power_camera_off(void)
+{
+    // esp32-camera 2.1.7 leaves CAMERA_DISABLE_OUT_CLOCK empty on S3.
+    // Backport the pad-detach workaround for upstream issue #869. Stop
+    // both the XCLK output and the powered sensor between scan sessions.
+    // esp_camera_init() reattaches XCLK and toggles PWDN on the next open.
+    if (CONFIG_CAMERA_XCLK >= 0) {
+        I2C_CHECK_RET(gpio_set_level(CONFIG_CAMERA_XCLK, 0));
+        esp_rom_gpio_connect_out_signal(CONFIG_CAMERA_XCLK, SIG_GPIO_OUT_IDX, false, false);
+        I2C_CHECK_RET(gpio_set_direction(CONFIG_CAMERA_XCLK, GPIO_MODE_OUTPUT));
+    }
+    if (CONFIG_CAMERA_PWDN >= 0) {
+        I2C_CHECK_RET(gpio_set_level(CONFIG_CAMERA_PWDN, 1));
+        I2C_CHECK_RET(gpio_set_direction(CONFIG_CAMERA_PWDN, GPIO_MODE_OUTPUT));
+    }
+    return ESP_OK;
+}
 
 uint16_t power_get_vbat(void)
 {

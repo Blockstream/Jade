@@ -2196,6 +2196,9 @@ static void handle_settings(const bool startup_menu)
     // potentially unbound with all the back and forward buttons.
     bool done = false;
     while (!done) {
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+        __atomic_store_n(&act->touch_home_enabled, true, __ATOMIC_RELEASE);
+#endif
         gui_set_current_activity_ex(act, true);
 
         int32_t ev_id;
@@ -2203,6 +2206,9 @@ static void handle_settings(const bool startup_menu)
 
         switch (ev_id) {
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+        case BTN_S3PRO_TOUCH_HOME:
+#endif
         case BTN_SETTINGS_EXIT:
             done = true;
             break;
@@ -2469,6 +2475,11 @@ static void handle_settings(const bool startup_menu)
             // Unexpected event, just ignore
             break;
         }
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+        if (gui_s3pro_take_home_request()) {
+            done = true;
+        }
+#endif
     }
 }
 
@@ -2483,6 +2494,9 @@ static void handle_session(void)
 {
     gui_activity_t* const act = make_session_activity();
     int32_t ev_id;
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    __atomic_store_n(&act->touch_home_enabled, true, __ATOMIC_RELEASE);
+#endif
 
     while (true) {
         gui_set_current_activity(act);
@@ -2498,6 +2512,9 @@ static void handle_session(void)
                 power_shutdown();
                 return;
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+            case BTN_S3PRO_TOUCH_HOME:
+#endif
             case BTN_SESSION_EXIT:
                 return;
 
@@ -2527,6 +2544,9 @@ static void handle_qr_mode(void)
 {
     gui_activity_t* const act = make_connect_qrmode_activity(device_name);
     int32_t ev_id;
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    __atomic_store_n(&act->touch_home_enabled, true, __ATOMIC_RELEASE);
+#endif
 
     bool done = false;
     while (!done) {
@@ -2545,11 +2565,19 @@ static void handle_qr_mode(void)
                 await_qr_help_activity("blkstrm.com/qrmode");
                 break;
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+            case BTN_S3PRO_TOUCH_HOME:
+#endif
             case BTN_CONNECT_QR_BACK:
                 done = true;
                 break;
             }
         }
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+        if (gui_s3pro_take_home_request()) {
+            done = true;
+        }
+#endif
     }
 }
 
@@ -2590,6 +2618,9 @@ static void handle_btn(const int32_t btn)
         show_connect_screen = true;
         break;
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    case BTN_S3PRO_TOUCH_HOME:
+#endif
     case BTN_CONNECT_BACK:
         show_connect_screen = false;
         break;
@@ -2601,6 +2632,11 @@ static void handle_btn(const int32_t btn)
     default:
         break;
     }
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    if (gui_s3pro_take_home_request() && (!keychain_get() || keychain_get_userdata() != SOURCE_NONE)) {
+        show_connect_screen = false;
+    }
+#endif
 }
 
 // Display the passed dashboard screen
@@ -2614,6 +2650,11 @@ static void display_screen(jade_process_t* process, gui_activity_t* act)
     JADE_LOGI("DRAM block / free: %u / %u", heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL),
         heap_caps_get_free_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL));
 
+    // Only the connection screen needs a HOME action; the main dashboard is
+    // already the destination. Do not opt in signing, PIN or camera activities.
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    __atomic_store_n(&act->touch_home_enabled, show_connect_screen, __ATOMIC_RELEASE);
+#endif
     // Switch to passed screen, and at that point free all other managed activities
     // Should be no-op if we didn't switch away from this screen
     gui_set_current_activity_ex(act, true);
@@ -2719,6 +2760,13 @@ static void do_dashboard(jade_process_t* process, const keychain_t* const initia
 
             // Assert all sensitive memory was zero'd
             sensitive_assert_empty();
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+            // An RPC can also run a QR scan. Clear a completed HOME cancellation
+            // here so it cannot affect the next, unrelated operation.
+            if (gui_s3pro_take_home_request() && (!keychain_get() || keychain_get_userdata() != SOURCE_NONE)) {
+                show_connect_screen = false;
+            }
+#endif
 
             // Set activity flag back to idle
             main_thread_action = MAIN_THREAD_ACTIVITY_NONE;
