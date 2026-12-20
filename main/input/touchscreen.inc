@@ -24,6 +24,9 @@ static volatile bool shutdown_finished = false;
 
 esp_err_t _i2c_init_master(i2c_port_t port_num, int sda_io_num, int scl_io_num, i2c_master_bus_handle_t* handle);
 esp_err_t _i2c_deinit(i2c_master_bus_handle_t handle);
+#ifdef CONFIG_BOARD_TYPE_TTGO_TWATCHS3
+void twatch_haptic_click(void);
+#endif
 #ifdef CONFIG_BOARD_TYPE_WS_TOUCH_LCD35
 // The pmu shares these i2c pins and has no bus of its own - lend it ours for
 // as long as it exists (see power/wslcdtouch35.inc)
@@ -186,6 +189,16 @@ static void touchscreen_task(void* ignored)
                 press_start = xTaskGetTickCount();
                 next_repeat_ms = CONFIG_BUTTON_LONG_PRESS_TIME_MS;
                 repeated = false;
+#ifdef CONFIG_BOARD_TYPE_TTGO_TWATCHS3
+                // Uniform feedback at finger-down, independent of the selected menu item.
+                if (zone != ZONE_NONE
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+                    || !in_navbar
+#endif
+                ) {
+                    twatch_haptic_click();
+                }
+#endif
 #ifdef CONFIG_DISPLAY_TOUCH_DIRECT
                 is_strip_press = in_navbar;
 #endif
@@ -211,7 +224,12 @@ static void touchscreen_task(void* ignored)
 #ifdef CONFIG_DISPLAY_TOUCH_DIRECT
             // The navbar only acts on presses that started on it - any other press goes to
             // the gui, even if the finger is later dragged onto the navbar
+#ifdef CONFIG_BOARD_TYPE_TTGO_TWATCHS3
+            // GUI uses the LCD address-space offset, unlike the physical touch coordinates.
+            gui_touch_update(touch_point.x, touch_point.y + CONFIG_DISPLAY_OFFSET_Y, touchpad_pressed && !is_strip_press);
+#else
             gui_touch_update(touch_point.x, touch_point.y, touchpad_pressed && !is_strip_press);
+#endif
 #endif
         }
         vTaskDelay(20 / portTICK_PERIOD_MS);
