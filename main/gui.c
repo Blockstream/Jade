@@ -207,7 +207,11 @@ static void make_status_bar(void)
     gui_set_parent(status_bar.usb_text, status_parent);
 
 #ifdef CONFIG_BT_ENABLED
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    gui_make_text_font(&status_bar.ble_text, "F", TFT_DARKGREY, JADE_SYMBOLS_16x16_FONT);
+#else
     gui_make_text_font(&status_bar.ble_text, "E", TFT_DARKGREY, JADE_SYMBOLS_16x16_FONT);
+#endif
 #else
     gui_make_text_font(&status_bar.ble_text, "", TFT_WHITE, JADE_SYMBOLS_16x16_FONT);
 #endif
@@ -1802,6 +1806,11 @@ void gui_update_icon(gui_view_node_t* node, const Icon icon, const bool repaint_
     }
 }
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+void gui_s3pro_preview_lock(void) { JADE_SEMAPHORE_TAKE(gui_mutex); }
+void gui_s3pro_preview_unlock(void) { JADE_SEMAPHORE_GIVE(gui_mutex); }
+#endif
+
 // Takes the gui_mutex, updates the picture, and then only draws the
 // updated item if it is part of the 'current activity'.
 // picture may be null to remove a picture so that the caller can free it.
@@ -2140,7 +2149,9 @@ static void render_picture(gui_view_node_t* node)
     struct view_node_picture_data* data = node_get_picture_data(node);
 
     if (data->picture) {
+
         display_picture(data->picture, resolve_halign(0, data->halign), resolve_valign(0, data->valign), cs);
+
     }
 
     // Draw any children directly over the current node
@@ -2354,6 +2365,62 @@ static void render_activity(gui_activity_t* activity)
     }
 }
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+typedef struct {
+    bool active;
+    uint32_t generation;
+    dispWin_t back;
+    dispWin_t help;
+} s3pro_camera_hits_t;
+static portMUX_TYPE s3pro_hits_mux = portMUX_INITIALIZER_UNLOCKED;
+static s3pro_camera_hits_t s3pro_hits;
+
+static s3pro_camera_hits_t s3pro_read_camera_hits(void)
+{
+    portENTER_CRITICAL(&s3pro_hits_mux);
+    const s3pro_camera_hits_t snapshot = s3pro_hits;
+    portEXIT_CRITICAL(&s3pro_hits_mux);
+    return snapshot;
+}
+
+// GUI task owns activity/node lifetimes. Publish immutable rectangles only
+// after render and event registration, and clear them before switching.
+static void s3pro_publish_camera_hits(gui_activity_t* activity)
+{
+    s3pro_camera_hits_t next = { 0 };
+    if (activity && activity->touch_camera_qr) {
+        next.active = true;
+        selectable_t* const begin = activity->selectables;
+        if (begin) {
+            selectable_t* item = begin;
+            do {
+                const gui_view_node_t* node = item->node;
+                if (node->is_active && !node->is_first_render && node->kind == BUTTON) {
+                    const struct view_node_button_data* data = node_get_button_data(item->node);
+                    if (!data->is_critical) {
+                        dispWin_t rect = node->constraints;
+                        rect.x1 += node->margins.left;
+                        rect.x2 -= node->margins.right;
+                        rect.y1 += node->margins.top;
+                        rect.y2 -= node->margins.bottom;
+                        if (data->click_event_id == BTN_CAMERA_EXIT) {
+                            next.back = rect;
+                        } else if (data->click_event_id == BTN_CAMERA_HELP) {
+                            next.help = rect;
+                        }
+                    }
+                }
+                item = item->next;
+            } while (item != begin);
+        }
+    }
+    portENTER_CRITICAL(&s3pro_hits_mux);
+    next.generation = s3pro_hits.generation + 1;
+    s3pro_hits = next;
+    portEXIT_CRITICAL(&s3pro_hits_mux);
+}
+#endif
+
 static void free_activities(activity_holder_t* to_free)
 {
     while (to_free) {
@@ -2390,8 +2457,15 @@ static bool update_status_bar(const bool force_redraw)
             status_bar.last_ble_val = new_ble;
             status_bar.last_ble_connected = new_ble_connected;
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+            // "F" is the existing crossed-out glyph. Enabled but unpaired
+            // and disabled are distinct states; connected wins only if enabled.
+            update_text_node_text(status_bar.ble_text, !new_ble ? "F" : new_ble_connected ? "Q" : "E");
+            gui_set_color(status_bar.ble_text, new_ble ? TFT_WHITE : TFT_DARKGREY);
+#else
             update_text_node_text(status_bar.ble_text, new_ble_connected ? "Q" : "E");
             gui_set_color(status_bar.ble_text, new_ble_connected ? TFT_WHITE : TFT_DARKGREY);
+#endif
             status_bar.updated = true;
         }
 
@@ -2480,6 +2554,9 @@ static size_t handle_gui_input_queue(bool* switched_activities)
             JADE_ASSERT(false); // Not a repaint or a move to new activity job
         } else if (job->new_activity != current_activity) {
             *switched_activities = true;
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+            s3pro_publish_camera_hits(NULL);
+#endif
 
             // Unregister the old activity's event handlers
             if (current_activity) {
@@ -2519,6 +2596,9 @@ static size_t handle_gui_input_queue(bool* switched_activities)
                 esp_event_handler_instance_register(l->event_base, l->event_id, l->handler, l->args, &(l->instance));
                 l = l->next;
             }
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+            s3pro_publish_camera_hits(current_activity);
+#endif
         }
 
         // Save done semaphore before returning the ringbuffer slot
@@ -2593,7 +2673,9 @@ static void gui_task(void* args)
         vTaskDelayUntil(&last_wake, period);
 
         // Take the gui semaphore while the gui task is awake
+
         JADE_SEMAPHORE_TAKE(gui_mutex);
+
 
         // Check the input queue - repaint node or set new activity if need be
         // Note: this can also free all the old/completed activities
@@ -2606,17 +2688,22 @@ static void gui_task(void* args)
         bool updated = true;
         if (!switched_activities) {
             // Not switching activities, update any 'updatable' gui elements on this activity
+
             updated = update_updateables();
         }
 
         // Update status bar if required
+
         const bool force_redraw = false;
         if (update_status_bar(force_redraw) || updated || jobs_handled) {
             // Flush
+
             display_flush();
+
         }
 
         JADE_SEMAPHORE_GIVE(gui_mutex);
+
     }
 
 #ifdef CONFIG_LIBJADE
@@ -2721,8 +2808,86 @@ typedef struct {
     bool is_on_node; // still over 'node'
     bool has_moved; // too far to count as a tap
     bool is_done; // nothing more to do until released
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+    bool camera_qr;
+    uint32_t camera_generation;
+    int32_t camera_event;
+#endif
 } touch_press_t;
 static touch_press_t touch_press = { 0 };
+
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+// Discard an interrupted touch without generating a click (camera pause / I2C error).
+void gui_touch_cancel(void) { touch_press = (touch_press_t){ 0 }; }
+
+// HOME unwinds its owning process. Only explicit back/exit events
+// are eligible; never emulate an approval, PIN key, or forced GUI switch.
+static bool s3pro_home_requested;
+void gui_s3pro_request_home(void) { __atomic_store_n(&s3pro_home_requested, true, __ATOMIC_RELEASE); }
+bool gui_s3pro_take_home_request(void) { return __atomic_exchange_n(&s3pro_home_requested, false, __ATOMIC_ACQ_REL); }
+bool gui_s3pro_home_pending(void) { return __atomic_load_n(&s3pro_home_requested, __ATOMIC_ACQUIRE); }
+
+static bool s3pro_home_back_event(uint32_t id)
+{
+    switch (id) {
+    case BTN_BACK:
+    case BTN_QR_HELP_EXIT:
+    case BTN_SETTINGS_INFO_FWVERSION_EXIT:
+    case BTN_SETTINGS_DEVICE_INFO_STORAGE_EXIT:
+    case BTN_SETTINGS_DEVICE_INFO_DETAIL_EXIT:
+    case BTN_SETTINGS_DEVICE_INFO_EXIT:
+    case BTN_BLE_EXIT:
+    case BTN_LEGAL_EXIT:
+    case BTN_QR_OPTIONS_EXIT:
+    case BTN_QR_DISPLAY_EXIT:
+    case BTN_XPUB_EXIT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool gui_touch_home(void)
+{
+    if (idletimer_register_activity(true)) {
+        return true; // wake only
+    }
+    void* args = NULL;
+    if (s3pro_read_camera_hits().active) {
+        // Cancellation is also latched, so it survives a saturated event queue.
+        gui_s3pro_request_home();
+        (void)esp_event_post(GUI_BUTTON_EVENT, BTN_S3PRO_TOUCH_HOME, &args, sizeof(args), 0);
+        return true;
+    }
+    if (xSemaphoreTake(gui_mutex, pdMS_TO_TICKS(150)) != pdTRUE) {
+        return false; // allow a repeated HOME report to retry
+    }
+    bool posted = false;
+    if (current_activity && __atomic_load_n(&current_activity->touch_home_enabled, __ATOMIC_ACQUIRE)) {
+        posted = esp_event_post(GUI_BUTTON_EVENT, BTN_S3PRO_TOUCH_HOME, &args, sizeof(args), 0) == ESP_OK;
+    } else if (current_activity && current_activity->selectables) {
+        selectable_t* const begin = current_activity->selectables;
+        selectable_t* item = begin;
+        do {
+            if (item->node->is_active && item->node->kind == BUTTON) {
+                const struct view_node_button_data* data = node_get_button_data(item->node);
+                if (!data->is_critical && s3pro_home_back_event(data->click_event_id)) {
+                    args = data->args;
+                    gui_s3pro_request_home();
+                    posted = esp_event_post(GUI_BUTTON_EVENT, data->click_event_id, &args, sizeof(args), 0) == ESP_OK;
+                    if (!posted) {
+                        (void)gui_s3pro_take_home_request();
+                    }
+                    break;
+                }
+            }
+            item = item->next;
+        } while (item != begin);
+    }
+    xSemaphoreGive(gui_mutex);
+    return posted;
+}
+#endif
 
 static bool is_point_in_node(const gui_view_node_t* node, const uint16_t x, const uint16_t y)
 {
@@ -2730,6 +2895,15 @@ static bool is_point_in_node(const gui_view_node_t* node, const uint16_t x, cons
     if (node->is_first_render) {
         return false;
     }
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+    if (node->kind == BUTTON) {
+        // A visible button includes its border and content padding. Exclude
+        // margins (the gap between buttons) to avoid overlapping hit targets.
+        const dispWin_t* const win = &node->constraints;
+        return x >= win->x1 + node->margins.left && x < win->x2 - node->margins.right
+            && y >= win->y1 + node->margins.top && y < win->y2 - node->margins.bottom;
+    }
+#endif
     const dispWin_t* const win = &node->padded_constraints;
     return x >= win->x1 && x <= win->x2 && y >= win->y1 && y <= win->y2;
 }
@@ -2801,6 +2975,49 @@ static void touch_nav_tap(const gui_activity_t* activity, const uint16_t x, cons
     }
 }
 
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+static bool s3pro_hit_rect(dispWin_t rect, uint16_t x, uint16_t y)
+{
+    return rect.x2 > rect.x1 && rect.y2 > rect.y1
+        && x >= rect.x1 && x < rect.x2 && y >= rect.y1 && y < rect.y2;
+}
+
+static int32_t s3pro_camera_event(const s3pro_camera_hits_t* hits, uint16_t x, uint16_t y)
+{
+    if (s3pro_hit_rect(hits->back, x, y)) { return BTN_CAMERA_EXIT; }
+    if (s3pro_hit_rect(hits->help, x, y)) { return BTN_CAMERA_HELP; }
+    return 0;
+}
+
+// No GUI mutex, no live pointers, no generic click or approval events.
+static void s3pro_camera_touch(const s3pro_camera_hits_t* hits, uint16_t x, uint16_t y, bool pressed, bool woke)
+{
+    if (!touch_press.is_pressed && pressed) {
+        touch_press = (touch_press_t){ .x = x, .y = y, .is_pressed = true,
+            .camera_qr = true, .camera_generation = hits->generation,
+            .camera_event = s3pro_camera_event(hits, x, y), .is_done = woke };
+        return;
+    }
+    if (!touch_press.camera_qr || touch_press.camera_generation != hits->generation) {
+        touch_press = (touch_press_t){ .is_pressed = pressed, .is_done = true, .camera_qr = true };
+        return;
+    }
+    if (pressed) {
+        if (x > touch_press.x + GUI_TOUCH_DELTA || x + GUI_TOUCH_DELTA < touch_press.x
+            || y > touch_press.y + GUI_TOUCH_DELTA || y + GUI_TOUCH_DELTA < touch_press.y) {
+            touch_press.is_done = true;
+        }
+        return;
+    }
+    const int32_t event = s3pro_camera_event(hits, x, y);
+    if (!touch_press.is_done && event && event == touch_press.camera_event) {
+        void* args = NULL;
+        (void)esp_event_post(GUI_BUTTON_EVENT, event, &args, sizeof(args), 0);
+    }
+    touch_press = (touch_press_t){ 0 };
+}
+#endif
+
 // Called on every touchscreen poll with the current touch state - 'is_pressed'
 // is false for presses that started on the virtual button strip, as those are
 // the classic prev/select/next buttons, handled by the input code.
@@ -2809,7 +3026,24 @@ static void touch_nav_tap(const gui_activity_t* activity, const uint16_t x, cons
 // under the finger.
 void gui_touch_update(const uint16_t x, const uint16_t y, const bool is_pressed)
 {
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+    const uint16_t hit_x = gui_orientation_flipped ? CONFIG_DISPLAY_WIDTH - 1 - x : x;
+    const bool woke = is_pressed && !touch_press.is_pressed && idletimer_register_activity(true);
+    const s3pro_camera_hits_t hits = s3pro_read_camera_hits();
+    if (hits.active) {
+        s3pro_camera_touch(&hits, hit_x, y, is_pressed, woke);
+        return;
+    }
+    if (touch_press.camera_qr) {
+        // Never carry a camera tap over to another activity.
+        if (!is_pressed) {
+            gui_touch_cancel();
+        }
+        return;
+    }
+#else
     const uint16_t hit_x = gui_orientation_flipped ? CONFIG_DISPLAY_WIDTH - x : x;
+#endif
 
     if (is_pressed && !touch_press.is_pressed) {
         // Press started - on a dimmed screen it only wakes the screen
@@ -2818,7 +3052,11 @@ void gui_touch_update(const uint16_t x, const uint16_t y, const bool is_pressed)
             .x = hit_x,
             .y = y,
             .is_pressed = true,
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+            .is_done = woke };
+#else
             .is_done = idletimer_register_activity(true) };
+#endif
         if (!touch_press.is_done) {
             touch_press.node = find_node_at_point(touch_press.activity, hit_x, y);
             touch_press.is_on_node = touch_press.node != NULL;
@@ -2851,12 +3089,14 @@ void gui_touch_update(const uint16_t x, const uint16_t y, const bool is_pressed)
         // Press continuing - a critical button activates once held long enough
         if (!touch_press.is_done && touch_press.node) {
             touch_press.is_on_node = is_point_in_node(touch_press.node, hit_x, y);
+#ifndef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
             if (touch_press.is_on_node && node_get_button_data(touch_press.node)->is_critical
                 && touch_press.node->is_selected
                 && xTaskGetTickCount() - touch_press.start >= pdMS_TO_TICKS(GUI_TOUCH_LONGPRESS_MS)) {
                 gui_front_click();
                 touch_press.is_done = true;
             }
+#endif // Experimental S3 Pro touch: critical buttons still require a physical press.
         }
         return;
     }

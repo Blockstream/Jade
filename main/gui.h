@@ -350,6 +350,11 @@ struct gui_activity_t {
     // the node in it that acts as 'select' (default: the middle third)
     gui_view_node_t* touch_nav_area;
     gui_view_node_t* touch_nav_select_area;
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+    // Opt-in only: the owning menu must explicitly handle the HOME action.
+    bool touch_home_enabled;
+    bool touch_camera_qr; // QR camera screen: only direct Back/Help events
+#endif
 #endif
 };
 
@@ -461,6 +466,12 @@ void gui_set_text_default_font(gui_view_node_t* node);
 void gui_update_text(gui_view_node_t* node, const char* text);
 void gui_update_icon(gui_view_node_t* node, Icon icon, bool repaint_parent);
 void gui_update_picture(gui_view_node_t* node, const Picture* picture, bool repaint_parent);
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+// Serialize camera preview-buffer writes with the GUI render task.
+void gui_s3pro_preview_lock(void);
+void gui_s3pro_preview_unlock(void);
+#endif
+
 void gui_repaint(gui_view_node_t* node);
 
 void gui_set_current_activity_ex(gui_activity_t* new_current, bool free_managed_activities);
@@ -493,6 +504,13 @@ void gui_next(void);
 void gui_prev(void);
 #ifdef CONFIG_DISPLAY_TOUCH_DIRECT
 void gui_touch_update(uint16_t x, uint16_t y, bool is_pressed);
+#ifdef CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
+void gui_touch_cancel(void);
+bool gui_touch_home(void);
+void gui_s3pro_request_home(void);
+bool gui_s3pro_take_home_request(void);
+bool gui_s3pro_home_pending(void);
+#endif
 void gui_activity_set_touch_nav_area(gui_activity_t* activity, gui_view_node_t* area);
 void gui_activity_set_touch_nav_select_area(gui_activity_t* activity, gui_view_node_t* select_area);
 #endif
