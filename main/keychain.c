@@ -10,6 +10,8 @@
 #include "utils/network.h"
 #include "wallet.h"
 
+#include <sdkconfig.h>
+
 #include <sodium/crypto_verify_32.h>
 #include <string.h>
 #include <wally_bip39.h>
@@ -125,16 +127,35 @@ passphrase_freq_t keychain_get_passphrase_freq(void)
 
 void keychain_set_passphrase_type(const passphrase_type_t type)
 {
-    if (type == PASSPHRASE_WORDLIST) {
+    switch (type) {
+    case PASSPHRASE_WORDLIST:
+        key_flags &= ~(KEY_FLAGS_WORDLIST_PASSPHRASE | KEY_FLAGS_QR_PASSPHRASE);
         key_flags |= KEY_FLAGS_WORDLIST_PASSPHRASE;
-    } else {
-        key_flags &= ~KEY_FLAGS_WORDLIST_PASSPHRASE;
+        break;
+    case PASSPHRASE_QR:
+        key_flags &= ~(KEY_FLAGS_WORDLIST_PASSPHRASE | KEY_FLAGS_QR_PASSPHRASE);
+        key_flags |= KEY_FLAGS_QR_PASSPHRASE;
+        break;
+    case PASSPHRASE_FREETEXT:
+        key_flags &= ~(KEY_FLAGS_WORDLIST_PASSPHRASE | KEY_FLAGS_QR_PASSPHRASE);
+        break;
+    default:
+        JADE_LOGE("Unexpected passphrase type ignored: %u", type);
     }
 }
 
 passphrase_type_t keychain_get_passphrase_type(void)
 {
-    return (key_flags & KEY_FLAGS_WORDLIST_PASSPHRASE) ? PASSPHRASE_WORDLIST : PASSPHRASE_FREETEXT;
+    const uint8_t type_flags = key_flags & (KEY_FLAGS_WORDLIST_PASSPHRASE | KEY_FLAGS_QR_PASSPHRASE);
+#ifdef CONFIG_HAS_CAMERA
+    return type_flags == KEY_FLAGS_WORDLIST_PASSPHRASE ? PASSPHRASE_WORDLIST
+        : type_flags == KEY_FLAGS_QR_PASSPHRASE        ? PASSPHRASE_QR
+                                                       : PASSPHRASE_FREETEXT;
+#else
+    // A QR method may have been persisted by firmware built for a camera device.
+    // Fall back to Manual when this firmware cannot offer QR scanning.
+    return type_flags == KEY_FLAGS_WORDLIST_PASSPHRASE ? PASSPHRASE_WORDLIST : PASSPHRASE_FREETEXT;
+#endif
 }
 
 void keychain_set_confirm_export_blinding_key(const bool confirm_export)
