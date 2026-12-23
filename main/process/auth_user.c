@@ -13,11 +13,11 @@
 #include <sodium/utils.h>
 #include <strings.h>
 
+#include "mnemonic.h"
 #include "process_utils.h"
 
 // Wallet initialisation functions
 void initialise_with_mnemonic(bool temporary_restore, bool force_qr_scan, bool* offer_qr_temporary);
-void get_passphrase(char* passphrase, size_t passphrase_len);
 
 // Pinserver interaction
 bool pinclient_get(
@@ -307,12 +307,23 @@ static bool get_pin_load_keys(jade_process_t* process, const bool suppress_pin_c
         passphrase[0] = '\0';
 
         // Get any passphrase that may be required
-        get_passphrase(passphrase, sizeof(passphrase));
+        if (!get_passphrase(passphrase, sizeof(passphrase))) {
+            SENSITIVE_POP(passphrase);
+            // Clearing the keychain reloads the persisted key flags, which would drop a
+            // 'once' passphrase request (as that is only held in memory) - so the next
+            // unlock would silently open the wallet without any passphrase.
+            const passphrase_freq_t freq = keychain_get_passphrase_freq();
+            keychain_clear();
+            keychain_set_passphrase_frequency(freq);
+            jade_process_reject_message(process, CBOR_RPC_USER_CANCELLED, "Passphrase entry cancelled");
+            goto cleanup;
+        }
 
         display_processing_message_activity();
 
         if (!keychain_complete_derivation_with_passphrase(passphrase)) {
             SENSITIVE_POP(passphrase);
+            keychain_clear();
             JADE_LOGE("Failed to derive wallet");
             jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to derive wallet");
 
