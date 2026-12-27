@@ -16,6 +16,7 @@
 #define LCD_BL_LEDC_OFFSET 40
 
 static adc_oneshot_unit_handle_t adc1_handle = NULL;
+static int adc_vbat = 0;
 
 static esp_err_t brightness_init(void)
 {
@@ -111,10 +112,13 @@ esp_err_t power_camera_off(void) { return ESP_OK; }
 uint16_t power_get_vbat(void)
 {
     JADE_ASSERT(adc1_handle);
+    int raw_adc;
 
-    int vbat = 0;
-    ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &vbat));
-    return (uint16_t)(vbat * 1.7);
+    // Returns the previous value if the read fails (e.g. another task reading)
+    if (adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &raw_adc) == ESP_OK) {
+        adc_vbat = raw_adc;
+    }
+    return (uint16_t)(adc_vbat * 1.7);
 }
 
 uint8_t power_get_battery_status(void)

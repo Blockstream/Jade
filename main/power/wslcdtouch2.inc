@@ -144,7 +144,10 @@ uint16_t power_get_vbat(void)
 {
     JADE_ASSERT(adc1_handle);
     int raw_adc, voltage;
-    ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &raw_adc));
+    if (adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &raw_adc) != ESP_OK) {
+        // Another task is reading the battery: return the previous value
+        return (uint16_t)ema_voltage;
+    }
     if (adc1_cali_chan0_handle) {
         adc_cali_raw_to_voltage(adc1_cali_chan0_handle, raw_adc, &voltage);
     } else {
