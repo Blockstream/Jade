@@ -14,4 +14,8 @@
 // and removed from the buffer, leaving read_ptr at the new end index.
 void handle_data(uint8_t* full_data_in, size_t* read_ptr, size_t new_data_len, TickType_t* last_processing_time);
 
+// Reject any partial message in the buffer if no new data has arrived within the stale message timeout.
+// Call when there is no new data to pass to handle_data().
+void reject_stale_data(uint8_t* full_data_in, size_t* read_ptr, TickType_t last_processing_time);
+
 #endif /* WIRE_H_ */

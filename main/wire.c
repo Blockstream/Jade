@@ -100,6 +100,19 @@ static bool handle_immediate_message(const cbor_msg_t* const ctx)
     return false;
 }
 
+void reject_stale_data(uint8_t* full_data_in, size_t* read_ptr, const TickType_t last_processing_time)
+{
+    JADE_ASSERT(full_data_in);
+    JADE_ASSERT(read_ptr && *read_ptr <= MAX_INPUT_MSG_SIZE);
+
+    if (*read_ptr && xTaskGetTickCount() > last_processing_time + TIMEOUT_TICKS) {
+        const cbor_msg_t ctx = { .source = full_data_in[0] };
+        reject_data(&ctx, "Invalid RPC Request message", *read_ptr);
+        wally_bzero(full_data_in + 1, *read_ptr);
+        *read_ptr = 0;
+    }
+}
+
 void handle_data(uint8_t* full_data_in, size_t* read_ptr, const size_t new_data_len, TickType_t* last_processing_time)
 {
     JADE_ASSERT(full_data_in);
