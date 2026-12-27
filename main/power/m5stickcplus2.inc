@@ -112,8 +112,12 @@ uint16_t power_get_vbat(void)
 {
     JADE_ASSERT(adc1_handle);
 
-    int vbat = 0;
-    ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &vbat));
+    static int vbat = 0;
+    // If another task is reading the battery this fails: return the previous value
+    int raw_adc;
+    if (adc_oneshot_read(adc1_handle, BATTERY_ADC_CHANNEL, &raw_adc) == ESP_OK) {
+        vbat = raw_adc;
+    }
     return (uint16_t)(vbat * 1.7);
 }
 
