@@ -98,6 +98,7 @@ static void serial_reader(void* ignore)
 
         // If no data received, short sleep (to allow other tasks to run) and loop
         if (!len) {
+            reject_stale_data(full_serial_data_in, &read, last_processing_time);
             vTaskDelay(20 / portTICK_PERIOD_MS);
             continue;
         }
@@ -123,6 +124,7 @@ static void serial_reader(void* ignore)
 #endif
         if (!len) {
             // No data to receive/timeout
+            reject_stale_data(full_serial_data_in, &read, last_processing_time);
             continue;
         }
 #endif // CONFIG_IDF_TARGET_ESP32S3
