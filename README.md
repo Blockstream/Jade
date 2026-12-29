@@ -143,7 +143,7 @@ and then install the Jade dependencies into the idf environment:
 
 ```
 $ . ~/esp/esp-idf/export.sh
-$ pip install --require-hashes -r ./requirements.txt
+$ pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 ```
 
 You can then build and flash as detailed below.

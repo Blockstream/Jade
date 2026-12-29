@@ -18,6 +18,7 @@ test_format:
   script:
     - pushd /opt/esp/idf && . ./export.sh && popd
     - if git grep -I '%zu' main/ libjade/; then echo 'unsupported format spec "zu"'; echo exit 1; fi
+    - pip install pycodestyle
     - ./format.sh
     - idf.py reconfigure
     - git diff --exit-code
