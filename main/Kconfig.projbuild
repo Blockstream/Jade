@@ -148,7 +148,7 @@ menu "Blockstream Jade"
 
     config DISPLAY_TOUCHSCREEN
         bool "Set if touchscreen is available"
-        default y if BOARD_TYPE_M5_CORES3 || BOARD_TYPE_M5_CORE2 || BOARD_TYPE_TTGO_TWATCHS3 || BOARD_TYPE_WS_TOUCH_LCD2 || BOARD_TYPE_WS_TOUCH_LCD35
+        default y if BOARD_TYPE_M5_CORES3 || BOARD_TYPE_M5_CORE2 || BOARD_TYPE_TTGO_TWATCHS3 || BOARD_TYPE_WS_TOUCH_LCD2 || BOARD_TYPE_WS_TOUCH_LCD35 || BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
         default n
 
     choice DISPLAY_TOUCHSCREEN_CONTROLLER
@@ -172,12 +172,22 @@ menu "Blockstream Jade"
     config DISPLAY_TOUCH_DIRECT
         bool "Tap gui elements directly"
         depends on DISPLAY_TOUCHSCREEN
-        default y if BOARD_TYPE_WS_TOUCH_LCD2 || BOARD_TYPE_WS_TOUCH_LCD35
+        default y if BOARD_TYPE_WS_TOUCH_LCD2 || BOARD_TYPE_WS_TOUCH_LCD35 || BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
         default n
         help
             Tapping a button on the screen selects and activates it, rather than
             touch input being limited to the virtual prev/select/next buttons
             (which remain available).  Critical actions require a long press.
+
+    config TDISPLAYS3PRO_TOUCH_MIRROR_X
+        bool "T-Display S3 Pro touch: invert horizontal axis"
+        depends on BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA && DISPLAY_TOUCH_DIRECT
+        default n
+
+    config TDISPLAYS3PRO_TOUCH_MIRROR_Y
+        bool "T-Display S3 Pro touch: invert calibrated vertical axis"
+        depends on BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA && DISPLAY_TOUCH_DIRECT
+        default n
 
     config DISPLAY_SPI_CLOCK
         int "SPI Clock"

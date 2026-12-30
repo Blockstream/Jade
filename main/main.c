@@ -114,7 +114,7 @@ static void ensure_boot_flags(void)
 #endif
 }
 
-static void validate_running_image(void)
+static void validate_running_image(const bool confirm)
 {
     // Populate chip info struct and mac-id
     esp_chip_info(&chip_info);
@@ -145,7 +145,7 @@ static void validate_running_image(void)
     }
 
     JADE_LOGI("Running partition state: %d", ota_state);
-    if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+    if (confirm && ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
         JADE_LOGI("First boot of current version");
 
         err = esp_ota_mark_app_valid_cancel_rollback();
@@ -258,6 +258,20 @@ static void boot_process(void)
 #if defined(CONFIG_HAS_CAMERA) && !defined(CONFIG_ETH_USE_OPENETH)
     size_t counter = 0;
     jade_camera_process_images(&rnd_camera_feed, &counter, false, false, NULL, QR_GUIDE_HIDE, NULL, NULL, NULL);
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    // Never silently reduce the boot-time camera entropy feed. If the new
+    // OTA image cannot collect all eleven frames, request rollback before
+    // making the wallet available. For a confirmed image, fail closed.
+    if (counter < 11) {
+        const esp_partition_t* running = esp_ota_get_running_partition();
+        esp_ota_img_states_t state;
+        if (running && esp_ota_get_state_partition(running, &state) == ESP_OK
+            && state == ESP_OTA_IMG_PENDING_VERIFY) {
+            (void)esp_ota_mark_app_invalid_rollback_and_reboot();
+        }
+        JADE_ABORT();
+    }
+#endif
 #endif
 
     jade_wally_init();
@@ -271,6 +285,11 @@ static void boot_process(void)
     if (!ble_init(ble_handle)) {
         JADE_ABORT();
     }
+#endif
+
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    // Confirm only once hardware/entropy, wallet and BLE startup have completed.
+    validate_running_image(true);
 #endif
 
     // Check if the user had clicked.
@@ -302,7 +321,11 @@ void app_main(void)
 {
     ensure_boot_flags();
     random_start_collecting();
-    validate_running_image();
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    validate_running_image(false); // populate metadata; leave rollback armed
+#else
+    validate_running_image(true);
+#endif
     boot_process();
     sensitive_assert_empty();
 #ifndef CONFIG_JADE_QA

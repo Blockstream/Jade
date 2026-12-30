@@ -34,14 +34,23 @@ void camera_set_debug_image(const uint8_t* data, const size_t len)
 #endif
 
 #ifdef CONFIG_HAS_CAMERA
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+#define S3PRO_CAMERA_RESTARTS 2
+#define S3PRO_CAMERA_FRAME_WAIT_MS 2000
+bool s3pro_camera_bus_lock(void);
+void s3pro_camera_bus_unlock(void);
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+bool s3pro_touch_pause(void);
+#endif
+#endif
 // When the camera is running we ensure the timeout is at least this value
 // as we don't want the unit to shut down because of apparent inactivity.
 #define CAMERA_MIN_TIMEOUT_SECS 300
 
 // Flag set to false to request the camera task exits its loop cleanly.
-static volatile bool camera_task_should_run = false;
+static bool camera_task_should_run = false;
 // Set once the camera task has finished and returned.
-static volatile bool camera_task_running = false;
+static bool camera_task_running = false;
 
 // Size of the image as provided by the camera
 #define CAMERA_IMAGE_RESOLUTION FRAMESIZE_QVGA
@@ -244,8 +253,9 @@ static void camera_post_exit_event_and_await_death(void)
     }
 }
 
-static void jade_camera_init(void)
+static esp_err_t jade_camera_init(const bool interactive)
 {
+    (void)interactive;
     JADE_LOGI("CAMERA_IMAGE_WIDTH: %u", CAMERA_IMAGE_WIDTH);
     JADE_LOGI("CAMERA_IMAGE_HEIGHT: %u", CAMERA_IMAGE_HEIGHT);
     JADE_LOGI("UI_CAMERA_IMAGE_WIDTH: %u", UI_CAMERA_IMAGE_WIDTH);
@@ -301,9 +311,15 @@ static void jade_camera_init(void)
         .ledc_timer = LEDC_TIMER_0,
         .xclk_freq_hz = CONFIG_CAMERA_XCLK_FREQ,
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+        // Avoid continuous two-buffer capture under BLE/display load.
+        .fb_count = 1,
+        .grab_mode = CAMERA_GRAB_WHEN_EMPTY,
+#else
         .fb_count = 2,
-        .fb_location = CAMERA_FB_IN_PSRAM,
         .grab_mode = CAMERA_GRAB_LATEST,
+#endif
+        .fb_location = CAMERA_FB_IN_PSRAM,
 #endif
         .pixel_format = PIXFORMAT_GRAYSCALE,
         .frame_size = CAMERA_IMAGE_RESOLUTION,
@@ -314,7 +330,8 @@ static void jade_camera_init(void)
     JADE_LOGI("Camera init done");
     if (err != ESP_OK) {
         JADE_LOGE("Camera init failed with error 0x%x", err);
-        camera_post_exit_event_and_await_death();
+        power_camera_off();
+        return err;
     }
 
 #if !defined(CONFIG_ETH_USE_OPENETH) && defined(ESP_PLATFORM)
@@ -338,10 +355,14 @@ static void jade_camera_init(void)
         }
     }
 
-    if (camera_info->model == CAMERA_OV5640) {
-        // The driver clocks the OV5640 at 16MHz for QVGA, which gives 8 fps. Use its
-        // own preset for smaller frames instead: 40MHz system clock and 10MHz pixel
-        // clock from the same 20MHz XCLK, still under OmniVision's reference timing.
+    if (camera_info->model == CAMERA_OV5640
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+        && interactive
+#endif
+    ) {
+        // Restore Jade upstream's faster OV5640 preset (2.5x the default QVGA
+        // system clock). On S3 Pro only use this for interactive QR/preview;
+        // the boot-time camera entropy feed retains the previous sensor timing.
         JADE_ASSERT(camera_sensor->set_pll);
         const int pret = camera_sensor->set_pll(camera_sensor, 0, 20, 1, 0, 1, 1, 1, 8);
         if (pret) {
@@ -349,28 +370,90 @@ static void jade_camera_init(void)
         }
     }
 #endif // !defined(CONFIG_ETH_USE_OPENETH) && defined(ESP_PLATFORM)
-#if defined(CONFIG_DISPLAY_TOUCHSCREEN) && !defined(CONFIG_BOARD_TYPE_WS_TOUCH_LCD35)
+#if defined(CONFIG_DISPLAY_TOUCHSCREEN) && !defined(CONFIG_BOARD_TYPE_WS_TOUCH_LCD35) \
+    && !defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
     touchscreen_deinit();
     touchscreen_init();
 #endif
+    return ESP_OK;
 }
 
 // Stop the camera
 static void jade_camera_stop(void)
 {
     esp_camera_deinit();
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    JADE_ZERO_VERIFY(power_camera_off());
+#else
     power_camera_off();
-#if defined(CONFIG_DISPLAY_TOUCHSCREEN) && !defined(CONFIG_BOARD_TYPE_WS_TOUCH_LCD35)
+#endif
+#if defined(CONFIG_DISPLAY_TOUCHSCREEN) && !defined(CONFIG_BOARD_TYPE_WS_TOUCH_LCD35) \
+    && !defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
     touchscreen_deinit();
     touchscreen_init();
 #endif
 }
 
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+static esp_err_t s3pro_camera_open(const bool use_touch, const bool interactive)
+{
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+    if (!s3pro_touch_pause()) {
+        if (use_touch) {
+            touchscreen_init();
+        }
+        return ESP_ERR_TIMEOUT;
+    }
+#endif
+    if (!s3pro_camera_bus_lock()) {
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+        if (use_touch) {
+            touchscreen_init();
+        }
+#endif
+        return ESP_ERR_TIMEOUT;
+    }
+
+    const esp_err_t err = jade_camera_init(interactive);
+
+    s3pro_camera_bus_unlock();
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+    // Re-enable touch only for interactive scanning, after SCCB setup.
+    if (use_touch) {
+        touchscreen_init();
+    }
+#else
+    (void)use_touch;
+#endif
+    return err;
+}
+
+static void s3pro_camera_close(void)
+{
+    // Do not tear down the SCCB device while another task uses the bus.
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+    JADE_ASSERT(s3pro_touch_pause());
+#endif
+    JADE_ASSERT(s3pro_camera_bus_lock());
+
+    jade_camera_stop();
+
+    s3pro_camera_bus_unlock();
+}
+
+static bool s3pro_frame_valid(const camera_fb_t* fb)
+{
+    return fb && fb->buf && fb->format == PIXFORMAT_GRAYSCALE
+        && fb->width == CAMERA_IMAGE_WIDTH && fb->height == CAMERA_IMAGE_HEIGHT
+        && fb->len == CAMERA_IMAGE_WIDTH * CAMERA_IMAGE_HEIGHT;
+}
+#endif
+
 // Signal the camera task to exit and wait until it has cleared all GUI resources
 void camera_stop(void)
 {
-    camera_task_should_run = false;
-    while (camera_task_running) {
+    __atomic_store_n(&camera_task_should_run, false, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&camera_task_running, __ATOMIC_ACQUIRE)) {
         vTaskDelay(10 / portTICK_PERIOD_MS);
     }
 }
@@ -433,23 +516,27 @@ static void jade_camera_task(void* data)
     gui_activity_t* act = NULL;
     gui_view_node_t* image_node = NULL;
     gui_view_node_t* label_node = NULL;
+    wait_event_data_t* event_data = NULL;
 
     if (camera_config->show_ui) {
         // Create camera screen
         act = make_camera_activity(&image_node, &label_node, camera_config->show_click_button,
             camera_config->qr_guide_type, camera_config->progress_bar, camera_config->help_url);
         camera_config->camera_act = act;
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+        act->touch_camera_qr = !camera_config->show_click_button;
+#endif
+        event_data = gui_activity_make_wait_event_data(act);
+        JADE_ASSERT(event_data);
+        gui_activity_register_event(act, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, sync_wait_event_handler, event_data);
         gui_set_current_activity(act);
     }
 
     // Initialise the camera
     sensitive_init();
-    jade_camera_init();
-    vTaskDelay(500 / portTICK_PERIOD_MS);
     void* image_buffer = NULL;
     Picture pic = {};
     const size_t image_size = sizeof(uint8_t[DISPLAY_IMAGE_HEIGHT][DISPLAY_IMAGE_WIDTH]);
-    wait_event_data_t* event_data = NULL;
     const char* const label = camera_config->text_label ? camera_config->text_label : "";
 
     if (camera_config->show_ui) {
@@ -466,41 +553,121 @@ static void jade_camera_task(void* data)
         pic.height = DISPLAY_IMAGE_HEIGHT;
         pic.bytes_per_pixel = 1;
         pic.data_8 = image_buffer;
-
-        // Make an event-data structure to track events - attached to the camera activity
-        event_data = gui_activity_make_wait_event_data(act);
-        JADE_ASSERT(event_data);
-
-        // ... and register against the activity - we will await btn events later
-        gui_activity_register_event(act, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, sync_wait_event_handler, event_data);
     }
 
     // Loop periodically refreshes screen image from camera, and waits for button event
     bool done = false;
     uint32_t num_captures = 0;
-    camera_task_should_run = true;
-    camera_task_running = true;
-    while (!done && camera_task_should_run) {
-        // Capture camera output
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    const bool use_touch = camera_config->show_ui && !camera_config->show_click_button;
+    unsigned restarts = 0;
+    bool camera_ready = false;
+    TickType_t frame_wait_start = xTaskGetTickCount();
+#else
+    const bool camera_ready = jade_camera_init(camera_config->show_ui) == ESP_OK;
+    vTaskDelay(500 / portTICK_PERIOD_MS);
+#endif
+    while (!done && __atomic_load_n(&camera_task_should_run, __ATOMIC_ACQUIRE)) {
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+        // If a QR frame never arrives, Back must still work. Do not consume
+        // unrelated approval events; the activity owns only its camera events.
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+        if (use_touch && gui_s3pro_home_pending()) {
+            break;
+        }
+#endif
+        int32_t pending_event = 0;
+        if (!camera_config->show_click_button && event_data
+            && sync_wait_event(event_data, NULL, &pending_event, NULL, 1) == ESP_OK) {
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+            if (pending_event == BTN_S3PRO_TOUCH_HOME) {
+                gui_s3pro_request_home();
+                break;
+            }
+#endif
+            if (pending_event == BTN_CAMERA_EXIT) {
+                break;
+            }
+            if (pending_event == BTN_CAMERA_HELP && camera_config->help_url) {
+                await_qr_help_activity(camera_config->help_url);
+#ifdef CONFIG_DISPLAY_TOUCH_DIRECT
+                if (use_touch && gui_s3pro_home_pending()) {
+                    break;
+                }
+#endif
+                gui_set_current_activity(act);
+            }
+        }
+        if (!camera_ready) {
+            if (s3pro_camera_open(use_touch, camera_config->show_ui) != ESP_OK) {
+                if (restarts++ >= S3PRO_CAMERA_RESTARTS) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(100));
+                continue;
+            }
+            camera_ready = true;
+            vTaskDelay(pdMS_TO_TICKS(500));
+            frame_wait_start = xTaskGetTickCount();
+            continue;
+        }
+        // Poll the driver queue rather than blocking for its four-second timeout.
+        // This is the only consumer of camera frames.
+
+        camera_fb_t* fb = NULL;
+        if (esp_camera_available_frames()) {
+
+            fb = esp_camera_fb_get();
+        } else if (xTaskGetTickCount() - frame_wait_start < pdMS_TO_TICKS(S3PRO_CAMERA_FRAME_WAIT_MS)) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (!s3pro_frame_valid(fb)) {
+            if (fb) {
+                esp_camera_fb_return(fb);
+            }
+            // Never hand short/invalid frames to the QR parser or entropy mixer.
+            // Fully release the stale camera/DMA state before retrying.
+            s3pro_camera_close();
+            camera_ready = false;
+            if (restarts++ >= S3PRO_CAMERA_RESTARTS) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        frame_wait_start = xTaskGetTickCount();
+#else
+        if (!camera_ready) {
+            break;
+        }
         camera_fb_t* const fb = esp_camera_fb_get();
         if (!fb) {
             JADE_LOGW("esp_camera_fb_get() failed");
             continue;
         }
+#endif
         JADE_ASSERT(fb->format == PIXFORMAT_GRAYSCALE); // 1BPP/GRAYSCALE
         JADE_ASSERT(fb->width == CAMERA_IMAGE_WIDTH);
         JADE_ASSERT(fb->height == CAMERA_IMAGE_HEIGHT);
+        if (!__atomic_load_n(&camera_task_should_run, __ATOMIC_ACQUIRE)) {
+            esp_camera_fb_return(fb);
+            break;
+        }
         ++num_captures;
 
         bool skip_screen_update = false;
         if (!camera_config->show_click_button) {
             // We have no 'click' button (or no gui at all).
             // Run the processing callback on every frame
+
             done = invoke_user_cb_fn(camera_config, fb);
             if (num_captures == 2) {
-                // Skip every second screen update to scan faster
                 num_captures = 0;
+#if !defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+                // Skip every second screen update to scan faster on other boards.
                 skip_screen_update = true;
+#endif
             }
         }
 
@@ -511,15 +678,31 @@ static void jade_camera_task(void* data)
             JADE_ASSERT(fb->len >= UI2CAM(UI2CAM(image_size))); // x and y scaled
             uint8_t(*image_matrix)[DISPLAY_IMAGE_WIDTH] = image_buffer;
             const uint8_t(*fb_matrix)[CAMERA_IMAGE_WIDTH] = (const uint8_t(*)[CAMERA_IMAGE_WIDTH])fb->buf;
+
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+            // GUI renders the same preview buffer asynchronously under gui_mutex.
+            // Protect writes with that lock too; otherwise it can read a partially
+            // overwritten image. Do not retain the lock while posting GUI jobs.
+
+            gui_s3pro_preview_lock();
+
             copy_camera_image(image_matrix, fb_matrix);
+            gui_s3pro_preview_unlock();
+
+#else
+            copy_camera_image(image_matrix, fb_matrix);
+#endif
             gui_update_picture(image_node, &pic, false);
+
 
             // Ensure showing camera activity/captured image
             if (gui_current_activity() != act) {
+
                 gui_set_current_activity(act);
             }
 
             // Check for button events
+
             int32_t ev_id;
             if (sync_wait_event(event_data, NULL, &ev_id, NULL, 10 / portTICK_PERIOD_MS) == ESP_OK) {
                 if (ev_id == BTN_CAMERA_CLICK) {
@@ -534,15 +717,30 @@ static void jade_camera_task(void* data)
                     }
                 } else if (ev_id == BTN_CAMERA_HELP) {
                     await_qr_help_activity(camera_config->help_url);
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+                } else if (ev_id == BTN_S3PRO_TOUCH_HOME) {
+                    gui_s3pro_request_home();
+                    done = true;
+#endif
                 } else if (ev_id == BTN_CAMERA_EXIT) {
                     // Done with camera
                     done = true;
                 }
             }
+
         }
 
         // Release camera output buffer
+
         esp_camera_fb_return(fb);
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+        // The DMA task now runs on core 1, away from the BLE controller.
+        // Leave GUI and transport tasks time to run during an interactive scan.
+        // Silent entropy collection is unchanged.
+        if (camera_config->show_ui && !done) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+#endif
     }
 
     // Finished with camera - free everything and kill task
@@ -554,7 +752,17 @@ static void jade_camera_task(void* data)
         SENSITIVE_POP(image_buffer);
         free(image_buffer);
     }
-    camera_task_running = false;
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA)
+    if (camera_ready) {
+        s3pro_camera_close();
+    }
+#else
+    if (camera_ready) {
+        jade_camera_stop();
+    }
+#endif
+
+    __atomic_store_n(&camera_task_running, false, __ATOMIC_RELEASE);
     camera_post_exit_event_and_await_death();
 }
 
@@ -606,6 +814,13 @@ void jade_camera_process_images(camera_process_fn_t fn, void* ctx, const bool sh
 #endif
 
     const uint32_t stack_size = 16 * 1024;
+    // Subscribe before a fast failure can post the completion event.
+    esp_event_handler_instance_t exit_handler;
+    wait_event_data_t* const exit_data = make_wait_event_data();
+    JADE_ZERO_VERIFY(esp_event_handler_instance_register(
+        JADE_EVENT, CAMERA_EXIT, sync_wait_event_handler, exit_data, &exit_handler));
+    __atomic_store_n(&camera_task_should_run, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&camera_task_running, true, __ATOMIC_RELEASE);
     TaskHandle_t camera_task;
     const BaseType_t retval = xTaskCreatePinnedToCoreWithCaps(&jade_camera_task, "jade_camera", stack_size,
         &camera_config, JADE_TASK_PRIO_CAMERA, &camera_task, JADE_CORE_SECONDARY, mem_caps);
@@ -613,9 +828,13 @@ void jade_camera_process_images(camera_process_fn_t fn, void* ctx, const bool sh
         retval == pdPASS, "Failed to create jade_camera task, xTaskCreatePinnedToCore() returned %d", retval);
 
     // Await camera exit event
-    sync_await_single_event(JADE_EVENT, CAMERA_EXIT, NULL, NULL, NULL, 0);
+    JADE_ZERO_VERIFY(sync_wait_event(exit_data, NULL, NULL, NULL, 0));
+    JADE_ZERO_VERIFY(esp_event_handler_instance_unregister(JADE_EVENT, CAMERA_EXIT, exit_handler));
+    free_wait_event_data(exit_data);
     vTaskDeleteWithCaps(camera_task);
-    jade_camera_stop();
+#if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA) && defined(CONFIG_DISPLAY_TOUCH_DIRECT)
+    touchscreen_init(); // Resume only after the camera and its SCCB device have stopped.
+#endif
 
     // Remove the minimum idle timeout
     idletimer_set_min_timeout_secs(0);
