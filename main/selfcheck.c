@@ -5,6 +5,7 @@
 
 #include "jade_wally_verify.h"
 #include "multisig.h"
+#include "process/mnemonic.h"
 #include "random.h"
 #include "rsa.h"
 #include "selfcheck.h"
@@ -27,6 +28,73 @@ int register_multisig_file(const char* multisig_file, size_t multisig_file_len, 
 
 static const char SERVICE_PATH_HEX[] = "00c9678fbd9d9f6a96bd43221d56733b5aba8f528487602b894e72d0f56e380f7d145b65639db7e"
                                        "e4f528a3fcfb8277b0cbbea00ef64767a531e9a447cacbfbc";
+
+static bool test_qr_passphrase_validation(void)
+{
+    const uint8_t one_char[] = "!";
+    const uint8_t valid[] = "Passphrase 123!";
+    const uint8_t boundary_chars[] = { 0x20, '~' };
+    const uint8_t embedded_nul[] = { 'a', '\0', 'b' };
+    const uint8_t control[] = { 'a', '\n' };
+    const uint8_t delete_char[] = { 'a', 0x7f };
+    const uint8_t non_ascii[] = { 'a', 0x80 };
+    uint8_t max_len[PASSPHRASE_MAX_LEN];
+    memset(max_len, 'a', sizeof(max_len));
+    uint8_t too_long[PASSPHRASE_MAX_LEN + 1];
+    memset(too_long, 'a', sizeof(too_long));
+
+    const struct {
+        const uint8_t* data;
+        size_t len;
+        bool expected;
+    } cases[] = {
+        { NULL, 0, false },
+        { valid, 0, false },
+        { one_char, sizeof(one_char) - 1, true },
+        { valid, sizeof(valid) - 1, true },
+        { boundary_chars, sizeof(boundary_chars), true },
+        { max_len, sizeof(max_len), true },
+        { too_long, sizeof(too_long), false },
+        { embedded_nul, sizeof(embedded_nul), false },
+        { control, sizeof(control), false },
+        { delete_char, sizeof(delete_char), false },
+        { non_ascii, sizeof(non_ascii), false },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        if (is_valid_qr_passphrase(cases[i].data, cases[i].len) != cases[i].expected) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool test_passphrase_type_flags(void)
+{
+    const passphrase_type_t original_type = keychain_get_passphrase_type();
+#ifdef CONFIG_HAS_CAMERA
+    const passphrase_type_t types[] = { PASSPHRASE_FREETEXT, PASSPHRASE_WORDLIST, PASSPHRASE_QR };
+#else
+    const passphrase_type_t types[] = { PASSPHRASE_FREETEXT, PASSPHRASE_WORDLIST };
+#endif
+    bool ret = true;
+
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+        keychain_set_passphrase_type(types[i]);
+        if (keychain_get_passphrase_type() != types[i]) {
+            ret = false;
+            break;
+        }
+    }
+
+#ifndef CONFIG_HAS_CAMERA
+    keychain_set_passphrase_type(PASSPHRASE_QR);
+    ret = ret && keychain_get_passphrase_type() == PASSPHRASE_FREETEXT;
+#endif
+
+    keychain_set_passphrase_type(original_type);
+    return ret;
+}
 
 // See macros in keychain.c for calculating encrypted blob lengths below
 // (Payload data is padded to next multiple of 16, and is concatenated between iv and hmac)
@@ -515,6 +583,13 @@ static bool test_bip85_rsa_key_gen(jade_process_t* process)
 bool debug_selfcheck(jade_process_t* process)
 {
     JADE_ASSERT(process);
+
+    if (!test_qr_passphrase_validation()) {
+        FAIL();
+    }
+    if (!test_passphrase_type_flags()) {
+        FAIL();
+    }
 
     // Test can restore known mnemonic and service path is computed as expected
     if (!test_simple_restore()) {
